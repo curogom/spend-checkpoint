@@ -13,10 +13,11 @@ export function findDocument(source) {
 function provider(settings) {
   return {
     id: settings.model, name: settings.model, api: 'openai-completions', provider: 'dashscope',
-    baseUrl: settings.baseUrl, reasoning: false, contextWindow: 130_000, maxTokens: 2048,
+    baseUrl: settings.baseUrl, reasoning: true, contextWindow: 1_000_000, maxTokens: 2048,
     input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false,
-      supportsUsageInStreaming: false, maxTokensField: 'max_tokens', supportsStrictMode: false },
+      supportsUsageInStreaming: false, maxTokensField: 'max_tokens', supportsStrictMode: false,
+      thinkingFormat: 'qwen' },
   };
 }
 
@@ -46,14 +47,17 @@ export async function agentSearch(pack, scope, query, run) {
     jev: { backend: 'sllm', sllm: { model, apiKey: settings.key } },
     webSearch: false, filee: false, selfConfig: undefined, memoryEmbedder: false,
     memoryPath: join(index.workspace, `agent-${run.id}.json`), rankingLog: false,
-    permissionMode: 'full',
+    permissionMode: 'full', thinking: { fast: 'off', final: 'off' },
   });
   run.event('AutoRAG Agent', '원문 검색', '호출', { model: settings.model });
   const start = performance.now();
   try {
-    const response = await agent.searchDocuments(query, {
-      routeOverride: 'local', topK: maxDocuments, signal: AbortSignal.timeout(45_000),
+    const signal = AbortSignal.timeout(85_000);
+    const cutoff = new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
+    const response = await Promise.race([cutoff,
+      agent.searchDocuments(query, { routeOverride: 'local', topK: maxDocuments, signal })]);
     const ranges = [];
     for (const result of response.results ?? []) {
       const doc = findDocument(result.source) ?? findDocument(result.title);

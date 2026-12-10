@@ -10,13 +10,44 @@
 <body>
   <header><strong>사업비검문소</strong><h1>이 사업비로 써도 돼?</h1></header>
   <main>
-    <section aria-labelledby="registration-heading">
+    <section class="registration" aria-labelledby="registration-heading">
       <h2 id="registration-heading">검수 팩 등록</h2>
       <label for="pack">점검할 지원사업</label>
       <select id="pack"></select>
       <button id="register">등록하고 색인하기</button>
       <p id="pack-state" role="status" aria-live="polite"></p>
       <pre id="pack-source" hidden></pre>
+    </section>
+    <section id="transaction" hidden aria-labelledby="transaction-heading">
+      <div class="summary">
+        <div><span class="muted">합성 거래</span><h2 id="transaction-heading">개발 서버 임차 견적</h2></div>
+        <span class="tag" id="agreement-label"></span>
+      </div>
+      <div id="facts" class="facts"></div>
+      <details><summary>최초 질문 보기</summary><p>민간업체에서 서버를 12개월간 빌리는 데 480만 원입니다. 이 사업비로 써도 될까요?</p></details>
+      <div id="actions" class="actions">
+        <button id="baseline">원안 점검</button>
+        <button id="quotes" hidden>같은 기간의 견적 2곳 반영</button>
+        <button id="shorten" hidden>협약 종료일로 단축 · Agent로 원문 검색</button>
+      </div>
+      <p id="eval-status" role="status" aria-live="polite"></p>
+      <div class="review">
+        <div id="cards" class="cards" aria-label="점검 결과"></div>
+        <aside id="source-pane" hidden aria-label="원문 근거"></aside>
+      </div>
+      <form id="requote" hidden>
+        <h3>새 기간의 견적 정보</h3>
+        <div class="inputs">
+          <label for="quote-count">유효한 서로 다른 업체 수<input id="quote-count" name="count" type="number" min="0" step="1" required></label>
+          <label for="quote-start">견적의 이용 시작일<input id="quote-start" type="date" required></label>
+          <label for="quote-end">견적의 이용 종료일<input id="quote-end" type="date" required></label>
+          <label for="quote-total">새 총액 (원)<input id="quote-total" type="number" min="1" step="1" required></label>
+          <label for="quote-sheet">기준단가표 포함 여부<select id="quote-sheet" required><option value="">선택</option><option value="yes">포함됨</option><option value="no">빠짐</option></select></label>
+        </div>
+        <div class="actions"><button type="button" id="fill-synthetic" class="secondary">합성 315만 원 견적 채우기</button><button id="apply-quote">새 견적 반영</button></div>
+      </form>
+      <details id="trace"><summary>실제 검색·모델 호출 기록 <span id="trace-id"></span></summary><ol id="trace-events"></ol></details>
+      <div id="followups"></div>
     </section>
   </main>
 </body>

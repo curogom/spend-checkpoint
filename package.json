@@ -1,5 +1,5 @@
 {
-  "name": "field-entry-20261210",
+  "name": "spend-checkpoint",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },

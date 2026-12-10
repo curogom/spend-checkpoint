@@ -37,7 +37,9 @@ function isRetryable(status) {
 export async function readQwen(run, phase, messages, schema) {
   const { key, baseUrl, model } = qwenSettings();
   const payload = {
-    model, messages, response_format: { type: 'json_object' },
+    model, messages, response_format: { type: 'json_schema', json_schema: {
+      name: `${phase}_reading`, strict: true, schema,
+    } },
     enable_thinking: false, temperature: 0, max_tokens: 1400,
   };
   const body = JSON.stringify(payload);
@@ -48,14 +50,19 @@ export async function readQwen(run, phase, messages, schema) {
     await run.persist(`${artifact}-request`, { runId: run.id, startedAt, hash, schema, payload });
     run.event('제공 Qwen API', phase, '요청', { model });
     const start = performance.now();
+    let transport = null;
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(55_000),
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body,
-    }).catch(() => null);
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Connection: 'close' }, body,
+    }).catch(error => {
+      const code = error.cause?.code ?? error.name;
+      transport = typeof code === 'string' && /^[\w-]+$/.test(code) ? code : 'transport-error';
+      return null;
+    });
     const elapsedMs = Math.round(performance.now() - start);
     const data = response?.ok ? await response.json().catch(() => null) : null;
     const choice = data?.choices?.[0];
-    const summary = { model: data?.model ?? model, http: response?.status ?? null, elapsedMs,
+    const summary = { model: data?.model ?? model, http: response?.status ?? null, elapsedMs, transport,
       finish: choice?.finish_reason ?? null, usage: data?.usage ?? null };
     const complete = response?.ok && typeof choice?.message?.content === 'string' && choice.finish_reason !== 'length';
     if (complete) {
@@ -72,7 +79,8 @@ export async function readQwen(run, phase, messages, schema) {
     }
     await run.persist(`${artifact}-response`, { ...summary, error: 'request-incomplete' });
     run.event('제공 Qwen API', phase, '미완료', summary);
-    if (attempt === 1 && isRetryable(response?.status)) await new Promise(resolve => setTimeout(resolve, 1300));
-    else throw new Error(`배정 Qwen 응답 미완료 (${response?.status ?? '연결 또는 시간 초과'})`);
+    if (attempt === 1 && (isRetryable(response?.status) || ['ECONNRESET', 'UND_ERR_SOCKET'].includes(transport))) {
+      await new Promise(resolve => setTimeout(resolve, 1300));
+    } else throw new Error(`배정 Qwen 응답 미완료 (${response?.status ?? transport ?? '연결 또는 시간 초과'})`);
   }
 }
