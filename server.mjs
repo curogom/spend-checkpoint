@@ -13,6 +13,8 @@ const json = (res, code, value) => res.writeHead(code, {
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
 }).end(JSON.stringify(value));
 const active = new Map();
+const publicError = error => /^(검수|등록|협약|색인|원본|발췌|출처|승인|알 수|입력|배정 Qwen)/.test(error.message)
+  ? error.message : '요청을 완료하지 못했습니다. 현장 실행 로그를 확인하세요.';
 
 export async function readJson(req) {
   if (!String(req.headers['content-type']).startsWith('application/json')) throw new Error('입력이 JSON 형식이어야 합니다.');
@@ -46,7 +48,7 @@ const server = createServer(async (req, res) => {
       return json(res, 200, await registerPack(id));
     }
     if (req.method === 'POST' && pathname === '/api/evaluate') {
-      const { agreementId, input, useAgent, ticket, synthetic } = await readJson(req);
+      const { agreementId, input, useAgent, ticket, synthetic, reuseId } = await readJson(req);
       if (typeof ticket !== 'string' || !/^[0-9a-f-]{36}$/.test(ticket)) return json(res, 400, { error: '실행 식별자 오류' });
       if (synthetic !== true) return json(res, 400, { error: '이 출품판에서는 공개·합성 거래만 점검할 수 있습니다.' });
       if (active.size) return json(res, 409, { error: '다른 거래를 점검하고 있습니다.' });
@@ -54,8 +56,14 @@ const server = createServer(async (req, res) => {
       try {
         const agreement = await agreementFor(agreementId);
         const result = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
+          allowDemoRecheck: agreement.simulation === true, reuseId,
           onRun: run => active.set(ticket, run) });
         return json(res, 200, result);
+      } catch (error) {
+        const run = active.get(ticket);
+        const message = publicError(error);
+        console.error('[evaluate]', error.name, message);
+        return json(res, 422, { error: message, run: { id: run.id, events: run.events } });
       } finally { active.delete(ticket); }
     }
     if (req.method === 'GET' && pathname === '/api/progress') {
@@ -71,8 +79,7 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 404, { error: '요청한 페이지가 없습니다.' });
   } catch (error) {
-    const message = /^(검수|등록|협약|색인|원본|발췌|출처|승인|알 수|입력|배정 Qwen)/.test(error.message)
-      ? error.message : '요청을 완료하지 못했습니다. 현장 실행 로그를 확인하세요.';
+    const message = publicError(error);
     console.error('[request]', error.name, message);
     return json(res, 422, { error: message });
   }

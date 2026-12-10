@@ -36,6 +36,8 @@ const rentalAgentQuery = '이 창업지원사업에서 민간기업 기자재 �
 const normalize = text => text.replace(/\s+/g, ' ').trim();
 const isoDate = text => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(text)
   && Number.isFinite(Date.parse(text)) && new Date(text).toISOString().slice(0, 10) === text;
+const demoReads = new Map();
+const demoReadTtlMs = 10 * 60 * 1000;
 const positive = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 
 function validatedFacts(input) {
@@ -236,7 +238,14 @@ function resultCards(facts, rules) {
   return { cards, status: done ? '주관기관 사전검토 요청 준비' : '추가 확인 필요', toVendor, toAgency };
 }
 
-export async function evaluate({ id, input, mode = 'search', useAgent = false, scope = 'excerpt', onRun }) {
+function demoReadingKey(pack, scope, facts) {
+  const { decision, agreementStart, agreementEnd, start, end, subject, transaction, stage, payment, purpose, notice, question } = facts;
+  return JSON.stringify([pack.version, scope, decision, agreementStart, agreementEnd,
+    start, end, subject, transaction, stage, payment, purpose, notice, question]);
+}
+
+export async function evaluate({ id, input, mode = 'search', useAgent = false, scope = 'excerpt', onRun,
+  allowDemoRecheck = false, reuseId }) {
   const pack = registeredPack(id);
   const facts = validatedFacts(input);
   if (!facts.subject || !facts.transaction || !facts.notice) throw new Error('입력에서 거래 종류·공급 주체·교부 조건을 확인하세요.');
@@ -248,7 +257,17 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
   onRun?.(run);
   const start = performance.now();
   const documents = pack.scopes[scope];
+  const memoKey = allowDemoRecheck && !outsourced && mode === 'search' ? demoReadingKey(pack, scope, facts) : null;
   try {
+    const memo = memoKey && !useAgent && demoReads.get(reuseId);
+    if (memo && memo.key === memoKey && memo.until > Date.now()) {
+      run.event('검증된 원문', '동일 조건 재점검', '이전 독해 근거 사용', { sourceRunId: reuseId });
+      const report = { id: run.id, pack: id, scope, route: '검증된 원문 재점검', mode,
+        editions: memo.editions, ...resultCards(facts, memo.rules), reusedFrom: reuseId,
+        events: run.events, elapsedMs: Math.round(performance.now() - start) };
+      await run.persist('result', { ...report, facts, rules: memo.rules });
+      return report;
+    }
     const agentRows = mode === 'search' && useAgent ? await agentSearch(pack, scope,
       outsourced ? outsourcedQueries.join(' / ') : rentalAgentQuery, run) : [];
     const liteRows = mode === 'search' ? await liteSearch(pack, scope, outsourced ? [...queries.slice(0, 2), '사업별 세부관리기준 개정 부칙 시행일',
@@ -287,6 +306,10 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
     const report = { id: run.id, pack: id, scope, route, mode, editions, ...(outsourced ? outsourcingCards(facts, rules) : resultCards(facts, rules)),
       events: run.events, elapsedMs: Math.round(performance.now() - start) };
     await run.persist('result', { ...report, facts, editionRaw, requirementRaw, rules });
+    if (memoKey && Object.values(rules).every(rule => !rule.code)) {
+      while (demoReads.size >= 12) demoReads.delete(demoReads.keys().next().value);
+      demoReads.set(run.id, { key: memoKey, editions, rules, until: Date.now() + demoReadTtlMs });
+    }
     return report;
   } catch (error) {
     await run.persist('incomplete', { id: run.id, mode, places: run.events, reason: error.message, elapsedMs: Math.round(performance.now() - start) });

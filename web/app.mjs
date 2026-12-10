@@ -13,6 +13,7 @@ let agreements = [];
 let manualFlow = false;
 let progress;
 let step = 0;
+let previousReadingId = null;
 let selectedSourceButton = null;
 let data = initial();
 
@@ -51,6 +52,7 @@ function renderTrace({ id, events }) {
   el('trace-events').replaceChildren(...events.map(event => node('li', [
     event.service, event.phase, event.status, event.model,
     event.http ? `HTTP ${event.http}` : '',
+    event.sourceRunId ? `원래 실행 ${event.sourceRunId.slice(0, 8)}` : '',
     event.ranges?.length ? event.ranges.map(r => `${r.doc}:${r.first}`).join(', ') : '',
     Number.isFinite(event.elapsedMs) ? `${(event.elapsedMs / 1000).toFixed(2)}초` : '',
   ].filter(Boolean).join(' · '))));
@@ -135,7 +137,11 @@ function renderResult(result) {
 async function request(path, options) {
   const response = await fetch(path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) {
+    const error = new Error(data.error);
+    if (data.run?.id) error.run = data.run;
+    throw error;
+  }
   return data;
 }
 
@@ -180,6 +186,7 @@ function chooseAgreement() {
   el('agreement-label').textContent = activeAgreement.label;
   el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`;
   step = 0;
+  previousReadingId = null;
   manualFlow = !activeAgreement.simulation;
   data = activeAgreement.simulation ? initial() : {
     agreementEnd: activeAgreement.agreementEnd, start: '—', end: '—', total: null, count: null,
@@ -285,12 +292,15 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   progress = setInterval(() => request(`/api/progress?ticket=${ticket}`).then(renderTrace).catch(() => {}), 850);
   try {
     const result = await post('/api/evaluate', { agreementId: activeAgreement.id, input: data,
-      synthetic: !manual || el('manual-synthetic').checked, useAgent, ticket });
+      synthetic: !manual || el('manual-synthetic').checked, useAgent, ticket,
+      reuseId: !manual && (next === 2 || next === 4) ? previousReadingId : undefined });
+    if (!result.reusedFrom) previousReadingId = result.id;
     step = next;
     renderResult(result);
   } catch (error) {
     data = previous;
     showFacts();
+    if (error.run) renderTrace(error.run);
     el('eval-status').textContent = error.message;
   } finally {
     clearInterval(progress);
