@@ -57,7 +57,7 @@ button {
 }
 button:hover { background: var(--violet-dark); }
 button:disabled { opacity: .62; cursor: wait; }
-select, input { color: var(--ink); background: var(--paper); }
+select, input, textarea { color: var(--ink); background: var(--paper); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .secondary, #agreement-form button {
   background: var(--paper);
@@ -119,12 +119,30 @@ select, input { color: var(--ink); background: var(--paper); }
 .page-heading { margin-block-end: 24px; }
 .page-heading h1 { font-size: clamp(1.875rem, 3.2vw, 2.75rem); letter-spacing: -.02em; }
 .page-heading p { margin-block-start: 8px; color: var(--secondary); }
-#transaction {
+#transaction, #start-review {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   padding: 24px;
 }
+#start-review h2 { font-size: 1.25rem; }
+#start-review p { color: var(--secondary); margin-block: 8px 16px; }
+#load-example { margin-block-start: 12px; }
+#program-source { margin: 0; }
+#paste-quote { margin-block-end: 12px; }
+.history-select { display: grid; gap: 4px; margin-block-end: 12px; }
+.history-select select { width: 100%; }
+#quote-text {
+  display: block;
+  width: 100%;
+  margin-block: 4px 8px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  font: inherit;
+  resize: vertical;
+}
+#intake-status:not(:empty) { margin-block: 8px 12px; font-size: .875rem; color: var(--cobalt); }
 .summary {
   display: flex;
   flex-wrap: wrap;
@@ -306,6 +324,17 @@ pre { margin: 0 0 8px; }
 #requote { padding-block-start: 16px; }
 #requote h3 { margin-block-end: 12px; font-size: 1rem; }
 #trace-events { margin-block: 4px 12px; padding-inline-start: 24px; color: var(--secondary); font-size: .875rem; }
+#trace-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 8px;
+  padding: 0;
+  margin-block: 0 12px;
+  list-style: none;
+}
+#trace-steps:empty { display: none; }
+#trace-steps li { border-inline-start: 2px solid var(--violet); background: var(--inset); padding: 8px 12px; }
+#trace-steps span { display: block; color: var(--secondary); font-size: .8125rem; }
 #followups details > p { margin-block: 0 8px; color: var(--secondary); }
 
 @media (max-width: 1000px) {

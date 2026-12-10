@@ -5,6 +5,8 @@ import { agreementFor, createAgreement, factsForAgreement, listAgreements } from
 import { evaluate } from './src/decision.mjs';
 import { buildReviewDraft } from './src/review-draft.mjs';
 import { QwenReadError } from './src/remote.mjs';
+import { readQuoteText } from './src/intake.mjs';
+import { recentReviews, saveReview } from './src/reviews.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -45,10 +47,22 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && pathname === '/api/packs') return json(res, 200, await listPacks());
     if (req.method === 'GET' && pathname === '/api/agreements') return json(res, 200, await listAgreements());
+    if (req.method === 'GET' && pathname === '/api/reviews') {
+      const agreement = await agreementFor(url.searchParams.get('agreement'));
+      return json(res, 200, await recentReviews(agreement));
+    }
     if (req.method === 'POST' && pathname === '/api/agreements') return json(res, 201, await createAgreement(await readJson(req)));
     if (req.method === 'POST' && pathname === '/api/packs/register') {
       const { id } = await readJson(req);
       return json(res, 200, await registerPack(id));
+    }
+    if (req.method === 'POST' && pathname === '/api/quote/intake') {
+      const { text, synthetic } = await readJson(req);
+      if (synthetic !== true) return json(res, 400, { error: '공개·합성 견적 문구만 전송할 수 있습니다.' });
+      if (active.size) return json(res, 409, { error: '다른 견적을 점검하고 있습니다.' });
+      active.set('intake', { id: null, events: [] });
+      try { return json(res, 200, await readQuoteText(text)); }
+      finally { active.delete('intake'); }
     }
     if (req.method === 'POST' && pathname === '/api/evaluate') {
       const { agreementId, input, useAgent, ticket, synthetic, reuseId } = await readJson(req);
@@ -61,7 +75,12 @@ const server = createServer(async (req, res) => {
         const { facts, ...result } = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
           allowDemoRecheck: agreement.simulation === true, reuseId,
           onRun: run => active.set(ticket, run) });
-        return json(res, 200, { ...result, reviewDraft: buildReviewDraft(agreement, facts, result) });
+        const response = { ...result, reviewDraft: buildReviewDraft(agreement, facts, result) };
+        if (!agreement.simulation) {
+          try { await saveReview(agreement, facts, response); response.saved = true; }
+          catch (error) { console.warn('[save-review]', error.name); response.saved = false; }
+        }
+        return json(res, 200, response);
       } catch (error) {
         const run = active.get(ticket);
         const message = publicError(error);
@@ -77,7 +96,8 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/original') {
       const document = await originalDocument(url.searchParams.get('pack'), url.searchParams.get('doc'));
       const pdf = document.name.endsWith('.pdf');
-      return res.writeHead(200, { 'Content-Type': pdf ? 'application/pdf' : 'application/octet-stream',
+      const documentType = pdf ? 'application/pdf' : document.name.endsWith('.hwpx') ? 'application/hwp+zip' : 'application/octet-stream';
+      return res.writeHead(200, { 'Content-Type': documentType,
         'Content-Disposition': `${pdf ? 'inline' : 'attachment'}; filename="${document.name}"`,
         'X-Content-Type-Options': 'nosniff' }).end(document.buffer);
     }
