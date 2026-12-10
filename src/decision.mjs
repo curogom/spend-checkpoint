@@ -52,7 +52,8 @@ function validatedFacts(input) {
     notice: typeof input.notice === 'string' ? input.notice.trim().slice(0, 280) : '',
     subject: input.subject === 'private' ? '민간업체' : null,
     transaction: input.type === 'server-rental' ? '개발용 서버 기간제 임차' : null,
-    stage: '계약 전', payment: '일시불 단일 청구', purpose: '사업화 목적·편성 예산 이내',
+    stage: '계약 전', payment: '일시불 단일 청구',
+    purpose: input.planned === true ? '사업화 목적·편성 예산 이내' : '미확인',
     question: typeof input.question === 'string' ? input.question.slice(0, 500) : '',
   };
 }
@@ -211,6 +212,7 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
   const pack = registeredPack(id);
   const facts = validatedFacts(input);
   if (!facts.subject || !facts.transaction || !facts.notice) throw new Error('입력에서 거래 종류·공급 주체·교부 조건을 확인하세요.');
+  if (facts.purpose === '미확인') throw new Error('입력에서 사업 목적과 편성 예산 범위를 먼저 확인하세요.');
   if (!['search', 'direct'].includes(mode) || !pack.scopes[scope]) throw new Error('알 수 없는 평가 경로입니다.');
   const run = await startRun(mode);
   onRun?.(run);

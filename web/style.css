@@ -39,6 +39,10 @@ blockquote { margin: 8px 0; white-space: pre-wrap; background: #f6efcc; padding:
 aside button, .inline-source button { margin: 8px 0 0 10px; }
 .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .inputs input, .inputs select { width: 100%; display: block; }
+.entry-form { margin-top: 12px; }
+.entry-form .inputs { margin-bottom: 10px; }
+.confirm { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: .9rem; }
+.confirm input { min-height: auto; }
 #requote { border-top: 1px solid #d6e0d9; padding-top: 8px; }
 #trace-events { line-height: 1.55; overflow-wrap: anywhere; }
 @media (max-width: 700px) {

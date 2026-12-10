@@ -2,15 +2,15 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { dataPath as work, readLocalJson, writeLocalJson } from './local-store.mjs';
 
-const work = resolve('.data');
 const indexVersion = '2.16.1';
 const documentIds = ['doc_01', 'doc_02', 'doc_03', 'doc_04', 'doc_05'];
 const officialDomains = ['mss.go.kr', 'kised.or.kr', 'k-startup.go.kr'];
 const packs = new Map();
 const pending = new Map();
 const hex = value => createHash('sha256').update(value).digest('hex');
-const read = path => readFile(path, 'utf8');
+const registrationPath = id => join(work, 'registrations', `${hex(id)}.json`);
 const tsv = text => {
   const [columns, ...rows] = text.trimEnd().split(/\r?\n/).map(line => line.split('\t'));
   return rows.map(row => Object.fromEntries(columns.map((column, i) => [column, row[i] ?? ''])));
@@ -26,7 +26,7 @@ export const sdk = await import(process.env.AUTORAG_SDK_ROOT
     'packages/node_modules/@autorag/librarian/dist/index.js')).href
   : '@autorag/librarian');
 
-export async function listPacks() {
+async function candidates() {
   const result = [{ id: 'pack', label: '2025 초기창업패키지' }];
   const entries = await readdir('packs', { withFileTypes: true }).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -37,7 +37,12 @@ export async function listPacks() {
       result.push({ id: `packs/${entry.name}`, label: entry.name });
     }
   }
-  return result.map(candidate => ({ ...candidate, status: packs.has(candidate.id) ? '검색 가능' : '등록 전' }));
+  return result;
+}
+
+export async function listPacks() {
+  return (await candidates()).map(candidate => ({ ...candidate, ...packs.get(candidate.id)?.registration,
+    status: packs.has(candidate.id) ? '검색 가능' : '등록 전' }));
 }
 
 async function verifiedFile(root, relative) {
@@ -47,14 +52,16 @@ async function verifiedFile(root, relative) {
 }
 
 async function inspectPack(id) {
-  if (!(await listPacks()).some(candidate => candidate.id === id)) fail('등록할 검수 팩이 없습니다.');
+  if (!(await candidates()).some(candidate => candidate.id === id)) fail('등록할 검수 팩이 없습니다.');
   const root = await realpath(id);
   if (root !== resolve(id)) fail('검수 팩 디렉터리는 직접 배치해주세요.');
   const text = async path => (await verifiedFile(root, path)).toString('utf8');
   const sourceFile = await text('sources.tsv');
   const sources = tsv(sourceFile);
-  const editions = tsv(await text('editions.tsv'));
-  const locations = tsv(await text('locations.tsv'));
+  const editionFile = await text('editions.tsv');
+  const locationFile = await text('locations.tsv');
+  const editions = tsv(editionFile);
+  const locations = tsv(locationFile);
   const mappingFile = await text('comparison-input/source-lines.tsv');
   const mapping = tsv(mappingFile);
   const full = new Map();
@@ -95,7 +102,7 @@ async function inspectPack(id) {
     excerpt.set(doc, { buffer: clipped, lines: shortLines, mapped });
   }
 
-  const version = hex([sourceFile, mappingFile, ...[...excerpt.values()].map(doc => hex(doc.buffer))].join('\n'));
+  const version = hex([sourceFile, editionFile, locationFile, mappingFile, ...[...excerpt.values()].map(doc => hex(doc.buffer))].join('\n'));
   return { id, root, version, editions, locations, scopes: { full, excerpt }, indexes: new Map() };
 }
 
@@ -131,11 +138,12 @@ export function hitLocation(source) {
   return doc?.[1] ?? null;
 }
 
-export async function registerPack(id) {
+export async function registerPack(id, expectedVersion) {
   if (packs.has(id)) return packs.get(id).registration;
   if (pending.has(id)) return pending.get(id);
   const task = (async () => {
     const pack = await inspectPack(id);
+    if (expectedVersion && expectedVersion !== pack.version) fail('검수 팩 내용이 바뀌었습니다. 원본 대조 후 다시 등록하세요.');
     const index = await openIndex(pack, 'full');
     const candidates = await Promise.all(documentIds.map(async doc => {
       const distinctive = pack.scopes.full.get(doc).row.문서명;
@@ -146,16 +154,29 @@ export async function registerPack(id) {
     if (!hits.length) fail('색인에서 검수 원문을 회수하지 못했습니다.');
     const evidence = hits[0];
     pack.registration = {
-      id, version: pack.version.slice(0, 16), status: '검색 가능', originals: documentIds.length,
+      id, label: pack.scopes.full.get('doc_01').row.문서명,
+      version: pack.version.slice(0, 16), status: '검색 가능', originals: documentIds.length,
       normalized: documentIds.length, indexed: index.count, sdkVersion: indexVersion, route: 'AutoRAGLite',
       evidence: { doc: hitLocation(evidence.source), excerpt: evidence.content.trim().slice(0, 450),
         firstLine: evidence.metadata.lineNumber, lastLine: evidence.metadata.lineEnd, method: evidence.metadata.method },
     };
+    await writeLocalJson(registrationPath(id), { version: pack.version });
     packs.set(id, pack);
     return pack.registration;
   })().finally(() => pending.delete(id));
   pending.set(id, task);
   return task;
+}
+
+export async function restoreRegistrations() {
+  for (const { id } of await candidates()) {
+    try {
+      const receipt = await readLocalJson(registrationPath(id));
+      if (receipt?.version) await registerPack(id, receipt.version);
+    } catch (error) {
+      console.warn('[restore-pack]', id, error.name);
+    }
+  }
 }
 
 export function registeredPack(id) {

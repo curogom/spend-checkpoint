@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { listPacks, originalDocument, registerPack } from './src/packs.mjs';
+import { listPacks, originalDocument, registerPack, restoreRegistrations } from './src/packs.mjs';
+import { agreementFor, createAgreement, factsForAgreement, listAgreements } from './src/agreements.mjs';
 import { evaluate } from './src/decision.mjs';
 
 const assets = new Map([
@@ -38,17 +39,21 @@ const server = createServer(async (req, res) => {
       return res.writeHead(200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' }).end(content);
     }
     if (req.method === 'GET' && pathname === '/api/packs') return json(res, 200, await listPacks());
+    if (req.method === 'GET' && pathname === '/api/agreements') return json(res, 200, await listAgreements());
+    if (req.method === 'POST' && pathname === '/api/agreements') return json(res, 201, await createAgreement(await readJson(req)));
     if (req.method === 'POST' && pathname === '/api/packs/register') {
       const { id } = await readJson(req);
       return json(res, 200, await registerPack(id));
     }
     if (req.method === 'POST' && pathname === '/api/evaluate') {
-      const { id, input, useAgent, ticket } = await readJson(req);
+      const { agreementId, input, useAgent, ticket, synthetic } = await readJson(req);
       if (typeof ticket !== 'string' || !/^[0-9a-f-]{36}$/.test(ticket)) return json(res, 400, { error: '실행 식별자 오류' });
+      if (synthetic !== true) return json(res, 400, { error: '이 출품판에서는 공개·합성 거래만 점검할 수 있습니다.' });
       if (active.size) return json(res, 409, { error: '다른 거래를 점검하고 있습니다.' });
       active.set(ticket, { id: null, events: [] });
       try {
-        const result = await evaluate({ id, input, useAgent: useAgent === true,
+        const agreement = await agreementFor(agreementId);
+        const result = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
           onRun: run => active.set(ticket, run) });
         return json(res, 200, result);
       } finally { active.delete(ticket); }
@@ -72,6 +77,7 @@ const server = createServer(async (req, res) => {
     return json(res, 422, { error: message });
   }
 });
+await restoreRegistrations();
 server.listen(Number(process.env.PORT ?? 8767), '127.0.0.1', () => {
   console.log(`사업비검문소 · http://127.0.0.1:${server.address().port}`);
 });
