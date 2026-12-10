@@ -4,6 +4,7 @@ import { listPacks, originalDocument, registerPack, restoreRegistrations } from 
 import { agreementFor, createAgreement, factsForAgreement, listAgreements } from './src/agreements.mjs';
 import { evaluate } from './src/decision.mjs';
 import { buildReviewDraft } from './src/review-draft.mjs';
+import { QwenReadError } from './src/remote.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -64,7 +65,8 @@ const server = createServer(async (req, res) => {
         const run = active.get(ticket);
         const message = publicError(error);
         console.error('[evaluate]', error.name, message);
-        return json(res, 422, { error: message, run: { id: run.id, events: run.events } });
+        return json(res, 422, { error: message, run: { id: run.id, events: run.events },
+          failure: error instanceof QwenReadError ? error.failure : undefined });
       } finally { active.delete(ticket); }
     }
     if (req.method === 'GET' && pathname === '/api/progress') {
