@@ -37,12 +37,18 @@ function node(tag, text, type) {
 }
 
 function showFacts(facts = data) {
+  const summary = el('facts');
+  summary.hidden = !facts.type;
+  if (summary.hidden) return;
+  const outsourced = facts.type === 'platform-outsourcing';
+  const money = value => value == null ? '미확인' : `${value.toLocaleString('ko-KR')}원`;
   const values = [
-    ['이용기간', `${facts.start} ~ ${facts.end}`], ['협약 종료', facts.agreementEnd],
-    ['견적 총액', facts.total === null ? '미확인' : `${facts.total.toLocaleString('ko-KR')}원`],
-    ['비교견적', facts.count === null ? '미확인' : `${facts.count}곳`],
+    [outsourced ? '과업기간' : '이용기간', `${facts.start} ~ ${facts.end}`], ['협약 종료', facts.agreementEnd],
+    ['견적 총액', money(facts.total)],
+    outsourced ? ['동일인 누계(기존 계약액)', money(facts.priorTotal)]
+      : ['비교견적', facts.count == null ? '미확인' : `${facts.count}곳`],
   ];
-  el('facts').replaceChildren(...values.map(([label, value]) => {
+  summary.replaceChildren(...values.map(([label, value]) => {
     const box = node('div');
     box.append(node('span', label), node('strong', value));
     return box;
@@ -321,7 +327,7 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('eval-status').textContent = '선택한 협약 팩에서 원문을 확인하고 있습니다.';
-  el('trace').open = useAgent;
+  el('trace').open = next === 1 || useAgent || el('trace').open;
   el('trace-events').replaceChildren();
   el('trace-id').textContent = '';
   knownActions.forEach(id => { el(id).disabled = true; });
@@ -336,9 +342,10 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
     if (polling) renderTrace(run);
   }).catch(() => {}), 850);
   try {
+    const reuseVerifiedReading = !manual && !useAgent && (next === 2 || next === 4);
     const result = await post('/api/evaluate', { agreementId: activeAgreement.id, input: data,
       synthetic: !manual || el('manual-synthetic').checked, useAgent, ticket,
-      reuseId: !manual && (next === 2 || next === 4) ? previousReadingId : undefined });
+      reuseId: reuseVerifiedReading ? previousReadingId : undefined });
     polling = false;
     if (!result.reusedFrom) previousReadingId = result.id;
     step = next;
