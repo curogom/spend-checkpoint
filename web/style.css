@@ -323,6 +323,14 @@ pre { margin: 0 0 8px; }
 }
 #requote { padding-block-start: 16px; }
 #requote h3 { margin-block-end: 12px; font-size: 1rem; }
+#agency-confirmation { margin-block-start: 16px; padding: 16px; border: 1px solid var(--line); }
+#agency-confirmation h3 { font-size: 1rem; }
+#agency-confirmation details { border-block-start: 1px solid var(--line); }
+.agency-alert { color: var(--ink); margin-block: 6px 12px; }
+#agency-confirmation textarea { display: block; width: 100%; margin-block: 4px 8px; }
+#confirmation-form .inputs { margin-block-end: 8px; }
+#confirmation-error:empty { display: none; }
+#confirmation-saved { margin-block-start: 8px; }
 #trace-events { margin-block: 4px 12px; padding-inline-start: 24px; color: var(--secondary); font-size: .875rem; }
 #trace-steps {
   display: grid;

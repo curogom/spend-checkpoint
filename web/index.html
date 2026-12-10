@@ -132,6 +132,43 @@
         </div>
         <div class="actions"><button type="button" id="fill-synthetic" class="secondary">합성 315만 원 견적 채우기</button><button id="apply-quote">새 견적 반영</button></div>
       </form>
+      <section id="agency-confirmation" aria-labelledby="agency-title" hidden>
+        <h3 id="agency-title">주관기관 확인</h3>
+        <p class="agency-alert">규정만으로 단정 불가 · 주관기관 담당자 유선/메일 확답 필요</p>
+        <details id="agency-phone">
+          <summary>30초 유선 통화 질문지</summary>
+          <pre id="phone-text"></pre>
+          <button type="button" id="copy-phone" class="secondary">통화 질문지 복사</button>
+          <span id="phone-status" class="muted" role="status"></span>
+        </details>
+        <details id="agency-email">
+          <summary>이메일 문의 초안</summary>
+          <p><strong>제목</strong> <span id="email-subject"></span></p>
+          <pre id="email-body"></pre>
+          <div class="actions">
+            <button type="button" id="copy-email" class="secondary">메일 초안 복사</button>
+            <a id="open-email">메일 앱으로 열기</a>
+          </div>
+          <span id="email-status" class="muted" role="status"></span>
+        </details>
+        <details id="agency-memo" hidden>
+          <summary>담당자 확답 메모</summary>
+          <form id="confirmation-form">
+            <div class="inputs">
+              <label for="confirmation-method">확인 수단
+                <select id="confirmation-method" required><option value="">선택</option><option value="phone">유선 통화</option><option value="email">이메일</option></select>
+              </label>
+              <label for="confirmation-date">확인 일자<input id="confirmation-date" type="date" required></label>
+            </div>
+            <label for="confirmation-note">확답 메모</label>
+            <textarea id="confirmation-note" rows="3" minlength="2" maxlength="600" required></textarea>
+            <label class="confirm" for="confirmation-anonymized"><input id="confirmation-anonymized" type="checkbox" required>이름·연락처 없이 비식별 문구만 입력했습니다.</label>
+            <button id="save-confirmation" class="secondary">확답 메모 저장</button>
+            <p id="confirmation-error" class="muted" role="status"></p>
+          </form>
+        </details>
+        <p id="confirmation-saved" class="muted" role="status" hidden>담당자 확인 메모 기록됨 (최종 집행 판단은 주관기관 시스템 승인 기준)</p>
+      </section>
       <details id="review-draft" hidden>
         <summary>사전검토 요청 초안</summary>
         <pre id="draft-text" aria-label="사전검토 요청 초안 본문"></pre>
