@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>사업비검문소 - 이 사업비로 써도 돼?</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header><strong>사업비검문소</strong><h1>이 사업비로 써도 돼?</h1></header>
+  <main>
+    <section aria-labelledby="registration-heading">
+      <h2 id="registration-heading">검수 팩 등록</h2>
+      <label for="pack">점검할 지원사업</label>
+      <select id="pack"></select>
+      <button id="register">등록하고 색인하기</button>
+      <p id="pack-state" role="status" aria-live="polite"></p>
+      <pre id="pack-source" hidden></pre>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "field-entry-20261210",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "@autorag/librarian": "2.16.1" }
+}
