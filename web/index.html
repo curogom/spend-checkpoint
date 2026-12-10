@@ -53,7 +53,7 @@
             <label>판단일<input id="manual-decision" type="date" required></label>
             <label>이용·과업 시작일<input id="manual-start" type="date" required></label>
             <label>이용·과업 종료일<input id="manual-end" type="date" required></label>
-                        <label>선택한 견적 총액 (원)<input id="manual-total" type="number" min="1" step="1"></label>
+            <label>선택한 견적 총액 (원)<input id="manual-total" type="number" min="1" step="1"></label>
             <label data-rental>견적을 낸 서로 다른 업체 수<input id="manual-count" type="number" min="0" step="1"></label>
             <label data-rental>견적의 이용 시작일<input id="manual-quote-start" type="date"></label>
             <label data-rental>견적의 이용 종료일<input id="manual-quote-end" type="date"></label>
@@ -91,6 +91,12 @@
         </div>
         <div class="actions"><button type="button" id="fill-synthetic" class="secondary">합성 315만 원 견적 채우기</button><button id="apply-quote">새 견적 반영</button></div>
       </form>
+      <details id="review-draft" hidden>
+        <summary>사전검토 요청 초안</summary>
+        <pre id="draft-text" aria-label="사전검토 요청 초안 본문"></pre>
+        <button type="button" id="copy-draft" class="secondary">초안 복사</button>
+        <span id="draft-status" role="status" class="muted"></span>
+      </details>
       <details id="trace"><summary>실제 검색·모델 호출 기록 <span id="trace-id"></span></summary><ol id="trace-events"></ol></details>
       <div id="followups"></div>
     </section>

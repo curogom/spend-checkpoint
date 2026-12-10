@@ -95,8 +95,26 @@ function showEvidence(card, button, evidence) {
   close.focus();
 }
 
+function showReviewDraft(text = '') {
+  const panel = el('review-draft');
+  panel.hidden = !text;
+  if (!text) panel.open = false;
+  el('draft-text').textContent = text;
+  el('draft-status').textContent = '';
+}
+
+el('copy-draft').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(el('draft-text').textContent);
+    el('draft-status').textContent = '초안을 복사했습니다.';
+  } catch {
+    el('draft-status').textContent = '초안 본문을 선택해 직접 복사하세요.';
+  }
+});
+
 function renderResult(result) {
   renderTrace(result);
+  showReviewDraft(result.reviewDraft);
   el('eval-status').textContent = `${result.status} · ${result.route} · 실행 ${result.id.slice(0, 8)}`;
   el('cards').replaceChildren(...result.cards.map(value => {
     const card = node('article', '', `decision ${value.status}`);
@@ -166,6 +184,7 @@ function chooseAgreement() {
   const keepDraft = Boolean(activeAgreement && details.open && el('carry-quote').checked);
   const draft = keepDraft ? quoteFields.map(id => [id, el(id).value]) : [];
   clearEvidence();
+  showReviewDraft();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('trace-events').replaceChildren();
@@ -281,6 +300,7 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   data = nextData;
   showFacts();
   clearEvidence();
+  showReviewDraft();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('eval-status').textContent = '선택한 협약 팩에서 원문을 확인하고 있습니다.';
