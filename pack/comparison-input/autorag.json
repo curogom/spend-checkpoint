@@ -1,0 +1,31 @@
+{
+  "searchPaths": [
+    "./corpus"
+  ],
+  "workspacePath": ".",
+  "memoryPath": "./.local/memory.json",
+  "languages": [
+    "ko",
+    "en"
+  ],
+  "minSync": {
+    "enabled": true,
+    "autoInstall": false,
+    "embedder": {
+      "id": "none"
+    },
+    "sparse": {
+      "id": "none"
+    },
+    "bm25": {
+      "enabled": true,
+      "language": "ko"
+    }
+  },
+  "jikji": false,
+  "fsearch": false,
+  "dupey": {
+    "enabled": true
+  },
+  "excludeExactDuplicates": true
+}
