@@ -7,6 +7,8 @@ const knownActions = ['baseline', 'quotes', 'shorten', 'fill-synthetic', 'apply-
 const names = { count: ['새 견적 업체 수', 'quote-count'], validity: ['새 견적의 이용 유효기간', 'quote-start'],
   total: ['현재 견적 총액', 'quote-total'], priorTotal: ['같은 협약에서 동일인과 이미 계약한 금액', 'manual-prior'], priceList: ['새 견적의 기준단가표 포함 여부', 'quote-sheet'] };
 const manualTargets = { count: 'manual-count', validity: 'manual-quote-start', total: 'manual-total', priceList: 'manual-sheet', priorTotal: 'manual-prior' };
+const quoteFields = ['manual-type', 'manual-decision', 'manual-start', 'manual-end', 'manual-total',
+  'manual-count', 'manual-quote-start', 'manual-quote-end', 'manual-sheet'];
 let activePack;
 let activeAgreement;
 let agreements = [];
@@ -162,7 +164,7 @@ function chooseAgreement() {
   const form = el('manual');
   const details = el('manual-details');
   const keepDraft = Boolean(activeAgreement && details.open && el('carry-quote').checked);
-  const draft = keepDraft ? Array.from(form.querySelectorAll('input:not([type=checkbox]), select'), field => [field, field.value]) : [];
+  const draft = keepDraft ? quoteFields.map(id => [id, el(id).value]) : [];
   clearEvidence();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
@@ -171,7 +173,7 @@ function chooseAgreement() {
   el('trace').open = false;
   el('eval-status').textContent = '';
   form.reset();
-  for (const [field, value] of draft) field.value = value;
+  for (const [id, value] of draft) el(id).value = value;
   showManualType();
   el('requote').reset();
   details.open = false;
@@ -184,7 +186,9 @@ function chooseAgreement() {
   }
   activePack = activeAgreement.packId;
   el('agreement-label').textContent = activeAgreement.label;
-  el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`;
+  const refreshCumulative = keepDraft && el('manual-type').value === 'platform-outsourcing';
+  el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`
+    + (refreshCumulative ? ' · 선택한 협약의 동일인 거래 누계를 새로 확인하세요.' : '');
   step = 0;
   previousReadingId = null;
   manualFlow = !activeAgreement.simulation;
