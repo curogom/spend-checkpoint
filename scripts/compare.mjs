@@ -27,7 +27,7 @@ await registerPack(d1[0].pack);
 const results = [];
 for (const mode of ['search', 'direct']) {
   try {
-    const report = await evaluate({ id: d1[0].pack, input: { ...d1[0].facts, subject: 'private', type: 'server-rental' }, mode, scope });
+    const report = await evaluate({ id: d1[0].pack, input: { ...d1[0].facts, subject: 'private', type: 'server-rental', planned: true }, mode, scope });
     const qwenEvents = report.events.filter(event => event.service === '제공 Qwen API');
     const calls = qwenEvents.filter(event => event.status === '응답');
     const attempts = qwenEvents.filter(event => event.status === '요청').length;

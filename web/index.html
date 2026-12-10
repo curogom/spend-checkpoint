@@ -18,17 +18,58 @@
       <p id="pack-state" role="status" aria-live="polite"></p>
       <pre id="pack-source" hidden></pre>
     </section>
+    <section id="workspace" class="registration" aria-labelledby="workspace-heading" hidden>
+      <h2 id="workspace-heading">어느 협약으로 지출할까요?</h2>
+      <label for="agreement">점검할 협약</label>
+      <select id="agreement"></select>
+      <p id="agreement-note" class="muted"></p>
+      <details id="agreement-details">
+        <summary>새 협약 연결</summary>
+        <form id="agreement-form" class="entry-form">
+          <div class="inputs">
+            <label>협약 별칭<input id="agreement-name" maxlength="80" required placeholder="예: 테스트 협약 A"></label>
+            <label>등록된 규정 팩<select id="agreement-pack" required></select></label>
+            <label>협약 시작일<input id="agreement-start" type="date" required></label>
+            <label>협약 종료일<input id="agreement-end" type="date" required></label>
+            <label>별도 적용 안내<select id="notice-mode" required><option value="unknown">미확인</option><option value="published">별도 안내 없음</option><option value="specified">별도 적용 안내 있음</option></select></label>
+            <label id="notice-label" hidden>공개된 교부 조건 요약<input id="agreement-notice" maxlength="240"></label>
+          </div>
+          <button>협약 연결</button><p id="agreement-state" role="status"></p>
+        </form>
+      </details>
+    </section>
     <section id="transaction" hidden aria-labelledby="transaction-heading">
       <div class="summary">
-        <div><span class="muted">합성 거래</span><h2 id="transaction-heading">개발 서버 임차 견적</h2></div>
+        <div><span class="muted">결제 전 검토</span><h2 id="transaction-heading">지출 계획 점검</h2></div>
         <span class="tag" id="agreement-label"></span>
       </div>
+      <details id="manual-details">
+        <summary>새 서버 임차 견적 입력</summary>
+        <form id="manual" class="entry-form">
+          <div class="inputs">
+            <label>판단일<input id="manual-decision" type="date" required></label>
+            <label>이용 시작일<input id="manual-start" type="date" required></label>
+            <label>이용 종료일<input id="manual-end" type="date" required></label>
+            <label>공급 주체<select id="manual-subject" required><option value="">선택</option><option value="private">민간업체</option></select></label>
+            <label>선택한 견적 총액 (원)<input id="manual-total" type="number" min="1" step="1"></label>
+            <label>견적을 낸 서로 다른 업체 수<input id="manual-count" type="number" min="0" step="1"></label>
+            <label>견적의 이용 시작일<input id="manual-quote-start" type="date"></label>
+            <label>견적의 이용 종료일<input id="manual-quote-end" type="date"></label>
+            <label>기준단가표<select id="manual-sheet"><option value="">미확인</option><option value="yes">포함됨</option><option value="no">빠짐</option></select></label>
+          </div>
+          <label class="confirm"><input id="manual-planned" type="checkbox" required>사업 목적과 편성 예산 범위를 확인했습니다.</label>
+          <label class="confirm"><input id="manual-synthetic" type="checkbox" required>공개·합성 거래입니다. 입력은 배정 Qwen API로 전송됩니다.</label>
+          <button id="manual-submit">입력한 견적 점검</button>
+        </form>
+      </details>
+      <div id="demo-controls">
       <div id="facts" class="facts"></div>
       <details><summary>최초 질문 보기</summary><p>민간업체에서 서버를 12개월간 빌리는 데 480만 원입니다. 이 사업비로 써도 될까요?</p></details>
       <div id="actions" class="actions">
         <button id="baseline">원안 점검</button>
         <button id="quotes" hidden>같은 기간의 견적 2곳 반영</button>
         <button id="shorten" hidden>협약 종료일로 단축 · Agent로 원문 검색</button>
+      </div>
       </div>
       <p id="eval-status" role="status" aria-live="polite"></p>
       <div class="review">
