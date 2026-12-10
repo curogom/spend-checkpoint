@@ -10,6 +10,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', 'font/woff2']],
 ]);
 const json = (res, code, value) => res.writeHead(code, {
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',

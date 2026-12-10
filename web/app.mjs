@@ -42,17 +42,48 @@ function showFacts(facts = data) {
   if (summary.hidden) return;
   const outsourced = facts.type === 'platform-outsourcing';
   const money = value => value == null ? '미확인' : `${value.toLocaleString('ko-KR')}원`;
-  const values = [
-    [outsourced ? '과업기간' : '이용기간', `${facts.start} ~ ${facts.end}`], ['협약 종료', facts.agreementEnd],
-    ['견적 총액', money(facts.total)],
-    outsourced ? ['동일인 누계(기존 계약액)', money(facts.priorTotal)]
-      : ['비교견적', facts.count == null ? '미확인' : `${facts.count}곳`],
-  ];
-  summary.replaceChildren(...values.map(([label, value]) => {
-    const box = node('div');
-    box.append(node('span', label), node('strong', value));
-    return box;
-  }));
+  const amount = node('dl', '', 'quote-amount');
+  amount.append(node('dt', '견적 총액'), node('dd', money(facts.total), 'quote-total'),
+    node('dt', outsourced ? '동일인 누계(기존 계약액)' : '비교견적'),
+    node('dd', outsourced ? money(facts.priorTotal) : facts.count == null ? '미확인' : `${facts.count}곳`));
+  summary.replaceChildren(amount, showPeriods(facts, outsourced ? '과업기간' : '이용기간'));
+}
+
+function showPeriods(facts, quotedLabel) {
+  const periods = node('div', '', 'periods');
+  const day = 86_400_000;
+  const [agreementStart, start] = [facts.agreementStart, facts.start].map(Date.parse);
+  const [agreementEnd, end] = [facts.agreementEnd, facts.end].map(date => Date.parse(date) + day);
+  const first = Math.min(agreementStart, start);
+  const last = Math.max(agreementEnd, end);
+  const scale = last - first;
+  function period(label, from, through, segments) {
+    const row = node('div', '', 'period-row');
+    row.append(node('span', label, 'period-label'), node('span', `${from} – ${through}`, 'period-date'));
+    if (Number.isFinite(scale) && scale > 0) {
+      const track = node('div', '', 'period-track');
+      track.setAttribute('aria-hidden', 'true');
+      for (const [startAt, endAt, tone] of segments) {
+        if (endAt <= startAt) continue;
+        const segment = node('span', '', `period-segment ${tone}`);
+        segment.style.setProperty('--start', `${(startAt - first) * 100 / scale}%`);
+        segment.style.setProperty('--length', `${(endAt - startAt) * 100 / scale}%`);
+        track.append(segment);
+      }
+      row.append(track);
+    }
+    periods.append(row);
+  }
+  period('협약기간', facts.agreementStart, facts.agreementEnd, [[agreementStart, agreementEnd, 'agreement']]);
+  period(quotedLabel, facts.start, facts.end, [
+    [start, Math.min(end, agreementStart), 'outside'],
+    [Math.max(start, agreementStart), Math.min(end, agreementEnd), 'within'],
+    [Math.max(start, agreementEnd), end, 'outside'],
+  ]);
+  if (start < agreementStart || end > agreementEnd) {
+    periods.append(node('p', '협약 밖 기간 포함', 'outside-note'));
+  }
+  return periods;
 }
 
 function renderTrace({ id, events }) {
@@ -82,7 +113,7 @@ function showEvidence(card, button, evidence) {
   clearEvidence();
   selectedSourceButton = button;
   button.setAttribute('aria-expanded', 'true');
-  const mobile = matchMedia('(max-width: 700px)').matches;
+  const mobile = matchMedia('(max-width: 760px)').matches;
   const pane = mobile ? node('div', '', 'inline-source') : el('source-pane');
   if (mobile) card.append(pane);
   pane.hidden = false;
@@ -126,7 +157,9 @@ function renderResult(result) {
   el('cards').replaceChildren(...result.cards.map(value => {
     const card = node('article', '', `decision ${value.status}`);
     const label = { pass: '확인', warn: '보완 필요', ask: '재질문', hold: '원문 재확인' }[value.status];
-    card.append(node('span', label, 'state'), node('h3', value.label), node('p', value.message));
+    const body = node('div', '', 'decision-body');
+    body.append(node('h3', value.label), node('p', value.message));
+    card.append(node('span', label, 'state'), body);
     if (value.questions.length) {
       const items = node('ul');
       for (const code of value.questions) {
@@ -137,7 +170,7 @@ function renderResult(result) {
         item.append(link);
         items.append(item);
       }
-      card.append(items);
+      body.append(items);
     }
     if (value.evidence) {
       const button = node('button', `${value.label} 원문`, 'secondary');
@@ -249,6 +282,7 @@ async function loadWorkspace(preferred, selectDemo = false) {
   select.replaceChildren(...packs.map(pack => new Option(`${pack.label} · ${pack.status}`, pack.id)));
   if (packs.some(pack => pack.id === pickedPack)) select.value = pickedPack;
   const ready = packs.filter(pack => pack.status === '검색 가능');
+  el('pack-summary').textContent = ready.length ? `${ready.length}개 검색 가능` : '';
   el('workspace').hidden = !ready.length && !agreements.length;
   el('agreement-pack').replaceChildren(...ready.map(pack => new Option(pack.label, pack.id)));
   const choices = el('agreement');
@@ -264,6 +298,7 @@ async function loadWorkspace(preferred, selectDemo = false) {
 
 try {
   await loadWorkspace(null, true);
+  if (agreements.some(item => item.ready)) el('pack-settings').open = false;
 } catch (error) {
   status.textContent = error.message;
   button.disabled = true;

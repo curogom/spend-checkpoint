@@ -44,3 +44,9 @@ Node.js 24 이상과 `@autorag/librarian` 2.16.1을 사용합니다. MinSync 실
 ## 동일 모델 비교
 
 D1 완료 후 `node scripts/compare.mjs full <① 실행 ID> <② 실행 ID> <③ 실행 ID> <④ 실행 ID>`를 실행합니다. 실행 ID는 로컬 `.data/evidence/`에서 확인할 수 있습니다. 검색 경로와 원문 직접 전달 경로가 같은 모델·원문 범위·요청 스키마·검증기로 D1 원안을 읽습니다. 최종 판정이 완결된 쌍과 모든 호출의 사용량을 확인한 쌍을 따로 기록합니다. [현장 비교 결과](docs/field-verification.md#동일-모델-개발-비교-한-쌍)
+
+## 화면 디자인
+
+차콜 화면 틀에 보라로 점검 버튼·견적 기간, 코발트로 원문 이동, 분홍으로 협약 밖 기간을 표시합니다. 기간 막대는 입력한 시작일과 종료일을 비례 표시합니다. 판정과 보완 여부는 옆의 상태 문구로 확인합니다. [행사 포스터](https://luma.com/pcd9sjr8)
+
+UI 재편에는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 참고했습니다. 한글 글꼴 Pretendard는 로컬에서 제공하며 [SIL OFL](web/fonts/OFL-Pretendard.txt)을 따릅니다.
