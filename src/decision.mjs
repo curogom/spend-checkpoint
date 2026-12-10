@@ -1,6 +1,7 @@
 import { startRun, readQwen } from './remote.mjs';
 import { registeredPack } from './packs.mjs';
 import { agentSearch, liteSearch } from './retrieval.mjs';
+import { outsourcingCards, outsourcedCriteria, outsourcedQueries, verifyOutsourcingRule } from './outsourcing.mjs';
 
 const slots = ['classification', 'period', 'quotes', 'documents'];
 const reference = { doc: 'doc_01..doc_05', line: '1-based line', quote: 'literal source text' };
@@ -11,6 +12,8 @@ const nullableReference = extra => ({ anyOf: [objectSchema({
 }), { type: 'null' }] });
 const refSchema = nullableReference();
 const editionSchema = objectSchema({ guideline: refSchema, manual: refSchema });
+const outsourcedSchema = objectSchema({ supplier: refSchema, platform: refSchema,
+  review: nullableReference({ threshold: { type: 'integer' } }) });
 const requirementsSchema = objectSchema({ classification: refSchema, period: refSchema,
   quotes: nullableReference({ minimum: { type: 'integer' } }), documents: refSchema });
 const criteria = {
@@ -29,6 +32,7 @@ const queries = [
   '기자재임차비 붙임 2 창업기업등 지급수수료 증빙서류 견적서 기자재기준단가표',
   '기자재임차비 붙임 2 창업기업등 지급수수료 유의사항 민간기업 2개 이상의 복수견적',
 ];
+const rentalAgentQuery = '이 창업지원사업에서 민간기업 기자재 임차 시 복수견적과 기준단가표는 어떤 원문에 있나요? 창업기업 대상 원문 표 제목과 두 행을 찾아서 인용하세요.';
 const normalize = text => text.replace(/\s+/g, ' ').trim();
 const isoDate = text => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(text)
   && Number.isFinite(Date.parse(text)) && new Date(text).toISOString().slice(0, 10) === text;
@@ -44,15 +48,17 @@ function validatedFacts(input) {
   const quoteStart = isoDate(input.quoteStart) ? input.quoteStart : null;
   const quoteEnd = isoDate(input.quoteEnd) ? input.quoteEnd : null;
   const validTerm = quoteStart === input.start && quoteEnd === input.end;
+  const outsourced = input.type === 'platform-outsourcing';
   return {
     decision: input.decision, agreementStart: input.agreementStart, agreementEnd: input.agreementEnd,
     start: input.start, end: input.end, quoteStart, quoteEnd,
-    total: validTerm ? positive(input.total) : null, count: validTerm ? positive(input.count) : null,
+    total: (validTerm || outsourced) && input.total > 0 ? positive(input.total) : null, count: validTerm ? positive(input.count) : null,
     priceList: validTerm && typeof input.priceList === 'boolean' ? input.priceList : null,
     notice: typeof input.notice === 'string' ? input.notice.trim().slice(0, 280) : '',
-    subject: input.subject === 'private' ? '민간업체' : null,
-    transaction: input.type === 'server-rental' ? '개발용 서버 기간제 임차' : null,
-    stage: '계약 전', payment: '일시불 단일 청구',
+    subject: outsourced ? '프리랜서 마켓에 등록된 개인' : input.subject === 'private' ? '민간업체' : null,
+    transaction: outsourced ? '플랫폼 등록 개인에게 외주용역 의뢰' : input.type === 'server-rental' ? '개발용 서버 기간제 임차' : null,
+    stage: '계약 전', payment: outsourced ? '프리랜서 마켓을 통해 지급 예정' : '일시불 단일 청구',
+    ...(outsourced ? { priorTotal: positive(input.priorTotal) } : {}),
     purpose: input.planned === true ? '사업화 목적·편성 예산 이내' : '미확인',
     question: typeof input.question === 'string' ? input.question.slice(0, 500) : '',
   };
@@ -100,19 +106,29 @@ function format(rows) {
     `# ${doc}\n${[...lines].sort(([a], [b]) => a - b).map(([number, text]) => `${number} | ${text}`).join('\n')}`).join('\n\n');
 }
 
-function checkReference(candidate, exposed, documents) {
+function checkReference(candidate, exposed, documents, reconcile = false) {
   const { doc, line, quote } = candidate ?? {};
   if (!documents.has(doc) || !Number.isSafeInteger(line) || typeof quote !== 'string' || quote.length < 12 || quote.length > 420) {
     return { code: 'missing-or-invalid-reference' };
   }
   if (!exposed.get(doc)?.has(line)) return { code: 'line-not-exposed' };
   const source = documents.get(doc);
-  for (let end = line; end <= line + 4 && exposed.get(doc).has(end); end++) {
-    const raw = source.lines.slice(line - 1, end).join('\n');
-    if (normalize(raw).includes(normalize(quote)) && normalize(raw).startsWith(normalize(source.lines[line - 1]))) {
-      if (end > line && !normalize(quote).includes(normalize(source.lines[line - 1]).slice(-8))) continue;
-      return { doc, line, end, raw, quote };
+  const needle = normalize(quote);
+  const find = first => {
+    const firstText = normalize(source.lines[first - 1] ?? '');
+    if (!firstText) return null;
+    for (let end = first; end <= first + 4 && exposed.get(doc).has(end); end++) {
+      const raw = source.lines.slice(first - 1, end).join('\n');
+      const offset = normalize(raw).indexOf(needle);
+      if (offset >= 0 && offset < firstText.length) return { doc, line: first, end, raw, quote };
     }
+    return null;
+  };
+  const direct = find(line);
+  if (direct) return direct;
+  if (reconcile) {
+    const nearby = [line - 1, line + 1].map(find).filter(Boolean);
+    if (nearby.length === 1) return { ...nearby[0], proposedLine: line };
   }
   return { code: 'literal-mismatch' };
 }
@@ -129,6 +145,12 @@ function checkEdition(candidate, family, facts, pack, exposed, documents) {
     && (!row.게시일표시값 || row.게시일표시값 <= facts.decision));
   official.sort((a, b) => b.원문개정일.localeCompare(a.원문개정일));
   if (official[0]?.문서ID !== edition.문서ID) return { code: 'edition-date-mismatch' };
+  if (family === '세부관리기준' && facts.priorTotal !== undefined) {
+    const [year, month, day] = edition.부칙시행일표기.split('-').map(Number);
+    const text = found.quote.replace(/\s+/g, '');
+    const written = new RegExp(`${year}년0?${month}월0?${day}일`);
+    if (!written.test(text) || !text.includes('시행')) return { code: 'edition-effective-date-unconfirmed' };
+  }
   if (facts.agreementStart < edition.원문개정일 && family.includes('통합관리지침')) return { code: 'edition-agreement-unconfirmed' };
   return { ...found, name: edition.판본, dateNote: edition.시행일판독상태 };
 }
@@ -145,13 +167,14 @@ function sourceFor(pack, scope, found) {
 }
 
 function checkRequirement(slot, proposed, editions, pack, scope, exposed, documents) {
-  const ref = checkReference(proposed, exposed, documents);
+  const ref = checkReference(proposed, exposed, documents, Object.hasOwn(outsourcedCriteria, slot));
   if (ref.code) return ref;
-  const isManual = slot === 'quotes' || slot === 'documents';
+  const isManual = ['quotes', 'documents', 'platform', 'review'].includes(slot);
   const edition = isManual ? editions.manual : editions.guideline;
   if (edition.code || ref.doc !== edition.doc) return { code: 'edition-mismatch' };
   const evidence = sourceFor(pack, scope, ref);
   if (!evidence) return { code: 'source-location-unavailable' };
+  if (Object.hasOwn(outsourcedCriteria, slot)) return verifyOutsourcingRule(slot, evidence, proposed);
   const text = normalize(ref.quote);
   if (slot === 'period' && !(/서버\s*임차/.test(text) && /협약기간.*초과.*이내.*집행/.test(text))) return { code: 'period-rule-mismatch' };
   if (slot === 'classification' && !(/기자재\s*임차비/.test(text) && /서버/.test(text) && /경비/.test(text))) return { code: 'classification-mismatch' };
@@ -173,14 +196,16 @@ function resultCards(facts, rules) {
   const outside = facts.start < facts.agreementStart || facts.end > facts.agreementEnd;
   const boundary = new Date(`${facts.agreementEnd}T00:00:00Z`);
   boundary.setUTCDate(boundary.getUTCDate() + 1);
-  const outsideStart = boundary.toISOString().slice(0, 10);
+  const outsideStart = [boundary.toISOString().slice(0, 10), facts.start].sort().at(-1);
+  const trailingStart = new Date(`${outsideStart}T00:00:00Z`);
   const end = new Date(`${facts.end}T00:00:00Z`);
-  const differenceDays = Math.round((end.getTime() - boundary.getTime()) / 86_400_000) + 1;
+  const differenceDays = Math.round((end.getTime() - trailingStart.getTime()) / 86_400_000) + 1;
   const monthEnd = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0));
-  const outsideMonths = boundary.getUTCDate() === 1 && end.getUTCDate() === monthEnd.getUTCDate()
-    ? (end.getUTCFullYear() - boundary.getUTCFullYear()) * 12 + end.getUTCMonth() - boundary.getUTCMonth() + 1 : null;
+  const outsideMonths = trailingStart.getUTCDate() === 1 && end.getUTCDate() === monthEnd.getUTCDate()
+    ? (end.getUTCFullYear() - trailingStart.getUTCFullYear()) * 12 + end.getUTCMonth() - trailingStart.getUTCMonth() + 1 : null;
+  const startsEarly = facts.start < facts.agreementStart;
   const outsideLabel = facts.end > facts.agreementEnd
-    ? `협약 밖 ${outsideMonths === null ? `${differenceDays}일` : `${outsideMonths}개월`} (${outsideStart}~${facts.end})을 포함합니다.`
+    ? `협약 밖 ${outsideMonths === null ? `${differenceDays}일` : `${outsideMonths}개월`} (${outsideStart}~${facts.end})을 포함합니다.${startsEarly ? ' 협약 시작일 전 이용기간도 있습니다.' : ''}`
     : '협약 시작일 전 이용기간을 포함합니다.';
   const cards = [];
   const add = (id, label, ok, warn) => {
@@ -201,10 +226,13 @@ function resultCards(facts, rules) {
       ? ask('현재 이용기간의 총액과 기준단가표를 확인하세요.', [facts.total === null ? 'total' : null, facts.priceList === null ? 'priceList' : null].filter(Boolean))
       : !facts.priceList ? ['warn', '현재 견적에 기자재기준단가표를 추가 요청하세요.'] : null);
   const done = cards.every(card => card.status === 'pass');
+  const revisedStart = startsEarly || facts.start > facts.agreementEnd ? facts.agreementStart : facts.start;
+  const revisedEnd = facts.end < facts.agreementStart || facts.end > facts.agreementEnd ? facts.agreementEnd : facts.end;
   const toVendor = outside && !rules.period.code
-    ? `협약기간 안의 이용 조건(${facts.start}~${facts.agreementEnd})으로 재견적을 부탁드립니다.${rules.documents.code ? '' : ' 기자재기준단가표를 함께 보내 주세요.'}` : null;
-  const toAgency = outside && !rules.period.code
-    ? `총액 ${facts.total === null ? '미확인' : `${facts.total.toLocaleString('ko-KR')}원`}인 연간 단일 청구 견적입니다. 협약 안 이용분만 분리 집행할 수 있는지, 가능하면 적용 산식과 필요한 증빙, 월별 계약·청구 변경 필요 여부를 확인 부탁드립니다.` : null;
+    ? `협약기간 안의 이용 조건(${revisedStart}~${revisedEnd})으로 재견적을 부탁드립니다.${rules.documents.code ? '' : ' 기자재기준단가표를 함께 보내 주세요.'}` : null;
+  const overlaps = facts.start <= facts.agreementEnd && facts.end >= facts.agreementStart;
+  const toAgency = outside && overlaps && !rules.period.code
+    ? `총액 ${facts.total === null ? '미확인' : `${facts.total.toLocaleString('ko-KR')}원`}인 단일 청구 견적입니다. 협약 안 이용분만 분리 집행할 수 있는지, 가능하면 적용 산식과 필요한 증빙, 월별 계약·청구 변경 필요 여부를 확인 부탁드립니다.` : null;
   return { cards, status: done ? '주관기관 사전검토 요청 준비' : '추가 확인 필요', toVendor, toAgency };
 }
 
@@ -214,14 +242,17 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
   if (!facts.subject || !facts.transaction || !facts.notice) throw new Error('입력에서 거래 종류·공급 주체·교부 조건을 확인하세요.');
   if (facts.purpose === '미확인') throw new Error('입력에서 사업 목적과 편성 예산 범위를 먼저 확인하세요.');
   if (!['search', 'direct'].includes(mode) || !pack.scopes[scope]) throw new Error('알 수 없는 평가 경로입니다.');
+  const outsourced = input.type === 'platform-outsourcing';
+  const transactionSchema = outsourced ? outsourcedSchema : requirementsSchema;
   const run = await startRun(mode);
   onRun?.(run);
   const start = performance.now();
   const documents = pack.scopes[scope];
   try {
     const agentRows = mode === 'search' && useAgent ? await agentSearch(pack, scope,
-      '이 창업지원사업에서 민간기업 기자재 임차 시 복수견적과 기준단가표는 어떤 원문에 있나요? 창업기업 대상 원문 표 제목과 두 행을 찾아서 인용하세요.', run) : [];
-    const liteRows = mode === 'search' ? await liteSearch(pack, scope, queries, run) : [];
+      outsourced ? outsourcedQueries.join(' / ') : rentalAgentQuery, run) : [];
+    const liteRows = mode === 'search' ? await liteSearch(pack, scope, outsourced ? [...queries.slice(0, 2), '사업별 세부관리기준 개정 부칙 시행일',
+      '창업기업 모집공고 협약기간', '창업도약패키지 초기창업패키지 세부관리기준 표지', ...outsourcedQueries] : queries, run) : [];
     const route = mode === 'direct' ? '원문 직접 전달'
       : agentRows.length ? 'AutoRAG Agent + Lite' : 'AutoRAG Lite';
     const exposed = mode === 'direct' ? allRows(documents) : expose(documents, [...agentRows, ...liteRows]);
@@ -235,22 +266,25 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
         { role: 'user', content: `${instruction}\n[입력과 판단 기준]\n${JSON.stringify({ ...common, ...extra })}\n\n[원문]\n${format(rows)}\n\n${instruction}\n최상위 키 ${keys}에 참조 객체 또는 null을 담은 JSON만 반환하세요.` },
       ], expected);
     };
-    const editionRaw = await ask('edition', '판단일과 교부 조건에 맞게 적용할 통합관리지침과 사업별 세부관리기준을 각각 선택하세요. 시행 이전 신판을 적용하지 말고 원문의 개정·부칙 근거를 literal quote로 인용하세요. 13차 첫 면과 부칙의 연도 차이는 유지하세요.', editionSchema, versionRows);
+    const editionRaw = await ask('edition', '판단일과 교부 조건에 맞게 적용할 통합관리지침과 사업별 세부관리기준을 각각 선택하세요. 시행 이전 신판을 적용하지 말고 원문의 개정·부칙 근거를 literal quote로 인용하세요. 13차 첫 면과 부칙의 연도 차이는 유지하세요.'
+      + (outsourced ? ' 문서의 제명이나 표지가 회수되지 않아도 부칙의 본 관리기준 시행 문구로 사업별 세부관리기준을 구별할 수 있습니다. 각 후보 문서의 가장 마지막 부칙을 비교하고, 그 문서의 최종 시행일이 판단일 전에 해당하는 경우 시행일 한 줄 전체를 인용하세요.' : ''), editionSchema, versionRows);
     const editions = {
       guideline: checkEdition(editionRaw?.guideline, '통합관리지침', facts, pack, versionRows, documents),
       manual: checkEdition(editionRaw?.manual, '세부관리기준', facts, pack, versionRows, documents),
     };
-    const eligibility = `이 거래의 앞선 판본 독해는 통합관리지침 ${editionRaw?.guideline?.doc ?? '미확인'}, 사업별 세부관리기준 ${editionRaw?.manual?.doc ?? '미확인'}으로 제안했습니다. 인용하기 전 해당 문서의 줄번호를 다시 대조하세요. 다른 문서에 문장이 같게 나오더라도 일치하는 적용 판본의 줄을 고르세요. classification과 period는 적용 지침에서, quotes와 documents는 적용 세부관리기준에서 찾아야 합니다. 적용 원문이 없으면 null로 남깁니다. quotes에만 minimum 필드를 추가하세요.`;
-    const requirementRaw = await ask('requirements', eligibility, requirementsSchema, exposed,
-      { criteria, proposed: { guideline: editionRaw?.guideline?.doc ?? null, manual: editionRaw?.manual?.doc ?? null } });
-    const rules = Object.fromEntries(slots.map(slot => {
+    const eligibility = `이 거래의 앞선 판본 독해는 통합관리지침 ${editionRaw?.guideline?.doc ?? '미확인'}, 사업별 세부관리기준 ${editionRaw?.manual?.doc ?? '미확인'}으로 제안했습니다. 인용하기 전 해당 문서의 줄번호를 다시 대조하세요. 다른 문서에 문장이 같게 나오더라도 일치하는 적용 판본의 줄을 고르세요. 적용 원문이 없으면 null로 남깁니다. ${outsourced
+      ? 'supplier는 적용 통합관리지침에서, platform과 review는 적용 사업별 세부관리기준에서 찾아야 합니다. review에만 원 단위 threshold 필드를 추가하세요.'
+      : 'classification과 period는 적용 지침에서, quotes와 documents는 적용 세부관리기준에서 찾아야 합니다. quotes에만 minimum 필드를 추가하세요.'}`;
+    const requirementRaw = await ask('requirements', eligibility, transactionSchema, exposed,
+      { criteria: outsourced ? outsourcedCriteria : criteria, proposed: { guideline: editionRaw?.guideline?.doc ?? null, manual: editionRaw?.manual?.doc ?? null } });
+    const rules = Object.fromEntries((outsourced ? Object.keys(outsourcedCriteria) : slots).map(slot => {
       const checked = checkRequirement(slot, requirementRaw?.[slot], editions, pack, scope, exposed, documents);
       if (!checked.code && agentRows.some(row => row.doc === checked.doc && row.first <= checked.line && row.last >= checked.end)) {
         checked.agentEvidence = true;
       }
       return [slot, checked];
     }));
-    const report = { id: run.id, pack: id, scope, route, mode, editions, ...resultCards(facts, rules),
+    const report = { id: run.id, pack: id, scope, route, mode, editions, ...(outsourced ? outsourcingCards(facts, rules) : resultCards(facts, rules)),
       events: run.events, elapsedMs: Math.round(performance.now() - start) };
     await run.persist('result', { ...report, facts, editionRaw, requirementRaw, rules });
     return report;

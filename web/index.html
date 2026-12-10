@@ -14,6 +14,7 @@
       <h2 id="registration-heading">검수 팩 등록</h2>
       <label for="pack">점검할 지원사업</label>
       <select id="pack"></select>
+      <p class="muted">공식 출처를 대조해 준비한 규정 팩을 선택하세요.</p>
       <button id="register">등록하고 색인하기</button>
       <p id="pack-state" role="status" aria-live="polite"></p>
       <pre id="pack-source" hidden></pre>
@@ -23,6 +24,7 @@
       <label for="agreement">점검할 협약</label>
       <select id="agreement"></select>
       <p id="agreement-note" class="muted"></p>
+      <label class="confirm"><input type="checkbox" id="carry-quote">협약을 바꿔도 직접 입력한 견적 유지</label>
       <details id="agreement-details">
         <summary>새 협약 연결</summary>
         <form id="agreement-form" class="entry-form">
@@ -44,19 +46,21 @@
         <span class="tag" id="agreement-label"></span>
       </div>
       <details id="manual-details">
-        <summary>새 서버 임차 견적 입력</summary>
+        <summary>새 지출 견적 입력</summary>
         <form id="manual" class="entry-form">
           <div class="inputs">
+            <label>지출 유형<select id="manual-type"><option value="server-rental">민간 서버 임차</option><option value="platform-outsourcing">플랫폼 등록 개인 외주</option></select></label>
             <label>판단일<input id="manual-decision" type="date" required></label>
-            <label>이용 시작일<input id="manual-start" type="date" required></label>
-            <label>이용 종료일<input id="manual-end" type="date" required></label>
-            <label>공급 주체<select id="manual-subject" required><option value="">선택</option><option value="private">민간업체</option></select></label>
-            <label>선택한 견적 총액 (원)<input id="manual-total" type="number" min="1" step="1"></label>
-            <label>견적을 낸 서로 다른 업체 수<input id="manual-count" type="number" min="0" step="1"></label>
-            <label>견적의 이용 시작일<input id="manual-quote-start" type="date"></label>
-            <label>견적의 이용 종료일<input id="manual-quote-end" type="date"></label>
-            <label>기준단가표<select id="manual-sheet"><option value="">미확인</option><option value="yes">포함됨</option><option value="no">빠짐</option></select></label>
+            <label>이용·과업 시작일<input id="manual-start" type="date" required></label>
+            <label>이용·과업 종료일<input id="manual-end" type="date" required></label>
+                        <label>선택한 견적 총액 (원)<input id="manual-total" type="number" min="1" step="1"></label>
+            <label data-rental>견적을 낸 서로 다른 업체 수<input id="manual-count" type="number" min="0" step="1"></label>
+            <label data-rental>견적의 이용 시작일<input id="manual-quote-start" type="date"></label>
+            <label data-rental>견적의 이용 종료일<input id="manual-quote-end" type="date"></label>
+            <label data-rental>기준단가표<select id="manual-sheet"><option value="">미확인</option><option value="yes">포함됨</option><option value="no">빠짐</option></select></label>
+            <label data-outsourcing hidden>같은 협약에서 동일인과 이미 계약한 금액 (원)<input id="manual-prior" type="number" min="0" step="1" placeholder="없으면 0원"></label>
           </div>
+          <p class="muted" id="platform-note" hidden>부득이하게 플랫폼에 등록된 개인에게 과업을 맡기고, 대금은 해당 플랫폼으로만 지급하는 상황을 점검합니다.</p>
           <label class="confirm"><input id="manual-planned" type="checkbox" required>사업 목적과 편성 예산 범위를 확인했습니다.</label>
           <label class="confirm"><input id="manual-synthetic" type="checkbox" required>공개·합성 거래입니다. 입력은 배정 Qwen API로 전송됩니다.</label>
           <button id="manual-submit">입력한 견적 점검</button>
