@@ -8,7 +8,7 @@ const won = value => value === null ? '미확인' : `${value.toLocaleString('ko-
 export function buildReviewDraft(agreement, facts, result) {
   const rental = facts.priorTotal === undefined;
   const checks = result.cards.flatMap(card => {
-    const evidence = card.evidence;
+    const evidence = card.status === 'hold' ? null : card.evidence;
     const location = evidence && [...new Set([evidence.location, evidence.title].filter(Boolean))].join(' · ');
     const page = evidence && /PDF (\d+)면/.exec(evidence.location)?.[1];
     const source = evidence && `${evidence.officialUrl}${page ? `#page=${page}` : ''}`;
@@ -26,6 +26,7 @@ export function buildReviewDraft(agreement, facts, result) {
     `판단일 ${facts.decision} · ${rental ? '이용기간' : '과업기간'} ${facts.start} ~ ${facts.end}`,
     `견적 총액 ${won(facts.total)}`,
     `적용 문서 ${result.editions.guideline.name ?? '통합관리지침 판본 미확인'} · ${result.editions.manual.name ?? '사업별 세부관리기준 판본 미확인'}`,
+    `사전점검 상태 ${result.status}`,
     '',
     '첨부 준비',
     ...(rental ? [
