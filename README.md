@@ -23,3 +23,7 @@ Node.js 24 이상과 `@autorag/librarian` 2.16.1을 사용합니다. MinSync 실
 색인과 합성 거래 실행 기록은 로컬 `.data/`에 저장합니다. 원문 위치표와 판본 대장은 검증과 원본 위치 확인에만 사용합니다.
 
 2026년 12월 10일에 검수 팩 등록과 D1 네 단계를 브라우저로 확인했습니다. ③에서는 실제 `AutoRAGAgent.searchDocuments()`의 회수 결과와 Lite 검색을 함께 사용했고, 제공 `qwen3.7-plus`의 판본·요건 응답을 받았습니다. [현장 검증 기록](docs/field-verification.md)
+
+## 동일 모델 비교
+
+D1 완료 후 `node scripts/compare.mjs full <① 실행 ID> <② 실행 ID> <③ 실행 ID> <④ 실행 ID>`를 실행합니다. 실행 ID는 로컬 `.data/evidence/`에서 확인할 수 있습니다. 검색 경로와 원문 직접 전달 경로가 같은 모델·원문 범위·요청 스키마·검증기로 D1 원안을 읽습니다. 최종 판정이 완결된 쌍과 모든 호출의 사용량을 확인한 쌍을 따로 기록합니다. [현장 비교 결과](docs/field-verification.md#동일-모델-개발-비교-한-쌍)
