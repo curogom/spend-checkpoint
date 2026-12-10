@@ -8,21 +8,29 @@
   <script type="module" src="/app.mjs"></script>
 </head>
 <body>
-  <header><strong>사업비검문소</strong><h1>이 사업비로 써도 돼?</h1></header>
-  <main>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="wordmark">사업비검문소</span>
+      <span class="event-name">AutoRAG Hackathon 2026</span>
+    </div>
+  </header>
+  <main class="desk">
+    <div class="settings" aria-label="규정과 협약">
     <section class="registration" aria-labelledby="registration-heading">
-      <h2 id="registration-heading">검수 팩 등록</h2>
-      <label for="pack">점검할 지원사업</label>
-      <select id="pack"></select>
-      <p class="muted">공식 출처를 대조해 준비한 규정 팩을 선택하세요.</p>
-      <button id="register">등록하고 색인하기</button>
-      <p id="pack-state" role="status" aria-live="polite"></p>
-      <pre id="pack-source" hidden></pre>
+      <details id="pack-settings" open>
+        <summary><h2 id="registration-heading">검수 팩 등록</h2><span id="pack-summary" class="muted"></span></summary>
+        <div class="settings-fields">
+          <label for="pack">점검할 지원사업</label>
+          <select id="pack"></select>
+          <button id="register" class="secondary">등록하고 색인하기</button>
+          <p id="pack-state" role="status" aria-live="polite"></p>
+          <pre id="pack-source" hidden></pre>
+        </div>
+      </details>
     </section>
     <section id="workspace" class="registration" aria-labelledby="workspace-heading" hidden>
-      <h2 id="workspace-heading">어느 협약으로 지출할까요?</h2>
-      <label for="agreement">점검할 협약</label>
-      <select id="agreement"></select>
+      <h2 id="workspace-heading"><label for="agreement">점검할 협약</label></h2>
+      <select id="agreement" aria-describedby="agreement-note"></select>
       <p id="agreement-note" class="muted"></p>
       <label class="confirm"><input type="checkbox" id="carry-quote">협약을 바꿔도 직접 입력한 견적 유지</label>
       <details id="agreement-details">
@@ -40,10 +48,16 @@
         </form>
       </details>
     </section>
+    </div>
+    <div class="work-area">
+    <div class="page-heading">
+      <h1>이 사업비로 써도 돼?</h1>
+      <p>결제할 견적을 협약기간과 필수 증빙에 대조합니다.</p>
+    </div>
     <section id="transaction" hidden aria-labelledby="transaction-heading">
       <div class="summary">
-        <div><span class="muted">결제 전 검토</span><h2 id="transaction-heading">지출 계획 점검</h2></div>
-        <span class="tag" id="agreement-label"></span>
+        <h2 id="transaction-heading">지출 계획 점검</h2>
+        <span id="agreement-label"></span>
       </div>
       <details id="manual-details">
         <summary>새 지출 견적 입력</summary>
@@ -66,14 +80,14 @@
           <button id="manual-submit">입력한 견적 점검</button>
         </form>
       </details>
-      <div id="facts" class="facts" hidden></div>
+      <div id="facts" hidden></div>
       <div id="demo-controls">
-      <details><summary>최초 질문 보기</summary><p>민간업체에서 서버를 12개월간 빌리는 데 480만 원입니다. 이 사업비로 써도 될까요?</p></details>
-      <div id="actions" class="actions">
-        <button id="baseline">원안 점검</button>
-        <button id="quotes" hidden>같은 기간의 견적 2곳 반영</button>
-        <button id="shorten" hidden>협약 종료일로 단축 · Agent로 원문 검색</button>
-      </div>
+        <div id="actions" class="actions">
+          <button id="baseline">원안 점검</button>
+          <button id="quotes" hidden>같은 기간의 견적 2곳 반영</button>
+          <button id="shorten" hidden>협약 종료일로 단축</button>
+          <details id="demo-question"><summary>거래 조건 보기</summary><p>민간업체에서 서버를 12개월간 빌리는 데 480만 원입니다. 이 사업비로 써도 될까요?</p></details>
+        </div>
       </div>
       <p id="eval-status" role="status" aria-live="polite"></p>
       <button type="button" id="retry-review" class="secondary" hidden>같은 입력으로 다시 점검</button>
@@ -101,6 +115,7 @@
       <details id="trace"><summary>실제 검색·모델 호출 기록 <span id="trace-id"></span></summary><ol id="trace-events"></ol></details>
       <div id="followups"></div>
     </section>
+    </div>
   </main>
 </body>
 </html>
