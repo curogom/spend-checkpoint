@@ -34,7 +34,11 @@ async function candidates() {
   });
   for (const entry of entries) {
     if (entry.isDirectory() && /^[a-z0-9-]+$/.test(entry.name)) {
-      result.push({ id: `packs/${entry.name}`, label: entry.name });
+      const id = `packs/${entry.name}`;
+      const root = resolve(id);
+      const preview = await verifiedFile(root, 'sources.tsv').catch(() => null);
+      const label = preview && tsv(preview.toString('utf8')).find(row => row.정제파일 === 'doc_01.md')?.문서명;
+      result.push({ id, label: label?.slice(0, 140) || entry.name });
     }
   }
   return result;

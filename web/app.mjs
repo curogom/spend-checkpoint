@@ -5,8 +5,8 @@ const source = document.querySelector('#pack-source');
 const el = id => document.getElementById(id);
 const knownActions = ['baseline', 'quotes', 'shorten', 'fill-synthetic', 'apply-quote'];
 const names = { count: ['새 견적 업체 수', 'quote-count'], validity: ['새 견적의 이용 유효기간', 'quote-start'],
-  total: ['새 견적 총액', 'quote-total'], priceList: ['새 견적의 기준단가표 포함 여부', 'quote-sheet'] };
-const manualTargets = { count: 'manual-count', validity: 'manual-quote-start', total: 'manual-total', priceList: 'manual-sheet' };
+  total: ['현재 견적 총액', 'quote-total'], priorTotal: ['같은 협약에서 동일인과 이미 계약한 금액', 'manual-prior'], priceList: ['새 견적의 기준단가표 포함 여부', 'quote-sheet'] };
+const manualTargets = { count: 'manual-count', validity: 'manual-quote-start', total: 'manual-total', priceList: 'manual-sheet', priorTotal: 'manual-prior' };
 let activePack;
 let activeAgreement;
 let agreements = [];
@@ -118,10 +118,16 @@ function renderResult(result) {
     }
     return card;
   }));
-  const letters = [['업체 재견적 요청', result.toVendor], ['주관기관 분리 집행 문의', result.toAgency]];
+  const letters = [['업체 재견적 요청', result.toVendor], [result.agencyTitle ?? '주관기관 분리 집행 문의', result.toAgency]];
   el('followups').replaceChildren(...letters.filter(([, text]) => text).map(([title, text]) => {
     const item = node('details');
-    item.append(node('summary', title), node('p', text));
+    const copy = node('button', '문의 문안 복사', 'secondary');
+    copy.type = 'button';
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); copy.textContent = '복사됨'; }
+      catch { copy.textContent = '문안을 선택해 직접 복사하세요'; }
+    });
+    item.append(node('summary', title), node('p', text), copy);
     return item;
   }));
 }
@@ -137,7 +143,20 @@ function post(path, body) {
   return request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
+function showManualType() {
+  const outsourced = el('manual-type').value === 'platform-outsourcing';
+  for (const field of document.querySelectorAll('[data-rental], [data-outsourcing]')) {
+    field.hidden = field.hasAttribute('data-rental') ? outsourced : !outsourced;
+  }
+  el('platform-note').hidden = !outsourced;
+}
+el('manual-type').addEventListener('change', showManualType);
+
 function chooseAgreement() {
+  const form = el('manual');
+  const details = el('manual-details');
+  const keepDraft = Boolean(activeAgreement && details.open && el('carry-quote').checked);
+  const draft = keepDraft ? Array.from(form.querySelectorAll('input:not([type=checkbox]), select'), field => [field, field.value]) : [];
   clearEvidence();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
@@ -145,9 +164,11 @@ function chooseAgreement() {
   el('trace-id').textContent = '';
   el('trace').open = false;
   el('eval-status').textContent = '';
-  el('manual').reset();
+  form.reset();
+  for (const [field, value] of draft) field.value = value;
+  showManualType();
   el('requote').reset();
-  el('manual-details').open = false;
+  details.open = false;
   activeAgreement = agreements.find(item => item.id === el('agreement').value && item.ready);
   el('transaction').hidden = !activeAgreement;
   if (!activeAgreement) {
@@ -164,7 +185,7 @@ function chooseAgreement() {
     agreementEnd: activeAgreement.agreementEnd, start: '—', end: '—', total: null, count: null,
   };
   el('demo-controls').hidden = !activeAgreement.simulation;
-  el('manual-details').open = !activeAgreement.simulation;
+  details.open = keepDraft || !activeAgreement.simulation;
   el('baseline').hidden = false;
   for (const part of ['quotes', 'shorten', 'requote']) el(part).hidden = true;
   showFacts();
@@ -174,7 +195,7 @@ async function loadWorkspace(preferred, selectDemo = false) {
   const [packs, saved] = await Promise.all([request('/api/packs'), request('/api/agreements')]);
   agreements = saved;
   const pickedPack = select.value;
-  select.replaceChildren(...packs.map(pack => new Option(pack.label, pack.id)));
+  select.replaceChildren(...packs.map(pack => new Option(`${pack.label} · ${pack.status}`, pack.id)));
   if (packs.some(pack => pack.id === pickedPack)) select.value = pickedPack;
   const ready = packs.filter(pack => pack.status === '검색 가능');
   el('workspace').hidden = !ready.length && !agreements.length;
@@ -250,6 +271,7 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   showFacts();
   clearEvidence();
   el('cards').replaceChildren();
+  el('followups').replaceChildren();
   el('eval-status').textContent = '선택한 협약 팩에서 원문을 확인하고 있습니다.';
   el('trace').open = useAgent;
   el('trace-events').replaceChildren();
@@ -302,7 +324,8 @@ el('manual').addEventListener('submit', event => {
   const number = id => el(id).value ? Number(el(id).value) : null;
   const state = el('manual-sheet').value;
   evaluate(0, {
-    type: 'server-rental', subject: el('manual-subject').value,
+    type: el('manual-type').value, subject: 'private',
+    priorTotal: number('manual-prior'),
     decision: el('manual-decision').value, start: el('manual-start').value, end: el('manual-end').value,
     quoteStart: el('manual-quote-start').value, quoteEnd: el('manual-quote-end').value,
     total: number('manual-total'), count: number('manual-count'), priceList: state ? state === 'yes' : null,
