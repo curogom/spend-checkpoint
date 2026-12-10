@@ -165,7 +165,7 @@ function sourceFor(pack, scope, found) {
   const location = pack.locations.find(row => row.정제파일 === `${found.doc}.md` && Number(row.시작줄) <= line && line <= Number(row.끝줄));
   const title = full.lines.slice(0, line).findLast(text => /^#{2,} /.test(text))?.replace(/^#+\s+/, '') ?? '';
   return { ...found, title, fullLine: line, location: location?.원본위치 ?? '', name: full.row.문서명,
-    original: full.row.원본파일 };
+    original: full.row.원본파일, officialUrl: full.row.공식URL };
 }
 
 function checkRequirement(slot, proposed, editions, pack, scope, exposed, documents) {
@@ -266,7 +266,7 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
         editions: memo.editions, ...resultCards(facts, memo.rules), reusedFrom: reuseId,
         events: run.events, elapsedMs: Math.round(performance.now() - start) };
       await run.persist('result', { ...report, facts, rules: memo.rules });
-      return report;
+      return { ...report, facts };
     }
     const agentRows = mode === 'search' && useAgent ? await agentSearch(pack, scope,
       outsourced ? outsourcedQueries.join(' / ') : rentalAgentQuery, run) : [];
@@ -310,7 +310,7 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
       while (demoReads.size >= 12) demoReads.delete(demoReads.keys().next().value);
       demoReads.set(run.id, { key: memoKey, editions, rules, until: Date.now() + demoReadTtlMs });
     }
-    return report;
+    return { ...report, facts };
   } catch (error) {
     await run.persist('incomplete', { id: run.id, mode, places: run.events, reason: error.message, elapsedMs: Math.round(performance.now() - start) });
     throw error;

@@ -7,11 +7,14 @@ const knownActions = ['baseline', 'quotes', 'shorten', 'fill-synthetic', 'apply-
 const names = { count: ['새 견적 업체 수', 'quote-count'], validity: ['새 견적의 이용 유효기간', 'quote-start'],
   total: ['현재 견적 총액', 'quote-total'], priorTotal: ['같은 협약에서 동일인과 이미 계약한 금액', 'manual-prior'], priceList: ['새 견적의 기준단가표 포함 여부', 'quote-sheet'] };
 const manualTargets = { count: 'manual-count', validity: 'manual-quote-start', total: 'manual-total', priceList: 'manual-sheet', priorTotal: 'manual-prior' };
+const quoteFields = ['manual-type', 'manual-decision', 'manual-start', 'manual-end', 'manual-total',
+  'manual-count', 'manual-quote-start', 'manual-quote-end', 'manual-sheet'];
 let activePack;
 let activeAgreement;
 let agreements = [];
 let manualFlow = false;
-let progress;
+let evaluating = false;
+let retryReview = null;
 let step = 0;
 let previousReadingId = null;
 let selectedSourceButton = null;
@@ -33,11 +36,11 @@ function node(tag, text, type) {
   return element;
 }
 
-function showFacts() {
+function showFacts(facts = data) {
   const values = [
-    ['이용기간', `${data.start} ~ ${data.end}`], ['협약 종료', data.agreementEnd],
-    ['견적 총액', data.total === null ? '미확인' : `${data.total.toLocaleString('ko-KR')}원`],
-    ['비교견적', data.count === null ? '미확인' : `${data.count}곳`],
+    ['이용기간', `${facts.start} ~ ${facts.end}`], ['협약 종료', facts.agreementEnd],
+    ['견적 총액', facts.total === null ? '미확인' : `${facts.total.toLocaleString('ko-KR')}원`],
+    ['비교견적', facts.count === null ? '미확인' : `${facts.count}곳`],
   ];
   el('facts').replaceChildren(...values.map(([label, value]) => {
     const box = node('div');
@@ -93,8 +96,26 @@ function showEvidence(card, button, evidence) {
   close.focus();
 }
 
+function showReviewDraft(text = '') {
+  const panel = el('review-draft');
+  panel.hidden = !text;
+  if (!text) panel.open = false;
+  el('draft-text').textContent = text;
+  el('draft-status').textContent = '';
+}
+
+el('copy-draft').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(el('draft-text').textContent);
+    el('draft-status').textContent = '초안을 복사했습니다.';
+  } catch {
+    el('draft-status').textContent = '초안 본문을 선택해 직접 복사하세요.';
+  }
+});
+
 function renderResult(result) {
   renderTrace(result);
+  showReviewDraft(result.reviewDraft);
   el('eval-status').textContent = `${result.status} · ${result.route} · 실행 ${result.id.slice(0, 8)}`;
   el('cards').replaceChildren(...result.cards.map(value => {
     const card = node('article', '', `decision ${value.status}`);
@@ -140,6 +161,7 @@ async function request(path, options) {
   if (!response.ok) {
     const error = new Error(data.error);
     if (data.run?.id) error.run = data.run;
+    error.failure = data.failure;
     throw error;
   }
   return data;
@@ -158,12 +180,26 @@ function showManualType() {
 }
 el('manual-type').addEventListener('change', showManualType);
 
+function clearRetry() {
+  retryReview = null;
+  el('retry-review').hidden = true;
+}
+
+el('retry-review').addEventListener('click', () => {
+  if (retryReview) evaluate(...retryReview);
+});
+for (const form of [el('manual'), el('requote')]) {
+  form.addEventListener('input', clearRetry);
+}
+
 function chooseAgreement() {
   const form = el('manual');
   const details = el('manual-details');
   const keepDraft = Boolean(activeAgreement && details.open && el('carry-quote').checked);
-  const draft = keepDraft ? Array.from(form.querySelectorAll('input:not([type=checkbox]), select'), field => [field, field.value]) : [];
+  const draft = keepDraft ? quoteFields.map(id => [id, el(id).value]) : [];
+  clearRetry();
   clearEvidence();
+  showReviewDraft();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('trace-events').replaceChildren();
@@ -171,7 +207,7 @@ function chooseAgreement() {
   el('trace').open = false;
   el('eval-status').textContent = '';
   form.reset();
-  for (const [field, value] of draft) field.value = value;
+  for (const [id, value] of draft) el(id).value = value;
   showManualType();
   el('requote').reset();
   details.open = false;
@@ -184,7 +220,9 @@ function chooseAgreement() {
   }
   activePack = activeAgreement.packId;
   el('agreement-label').textContent = activeAgreement.label;
-  el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`;
+  const refreshCumulative = keepDraft && el('manual-type').value === 'platform-outsourcing';
+  el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`
+    + (refreshCumulative ? ' · 선택한 협약의 동일인 거래 누계를 새로 확인하세요.' : '');
   step = 0;
   previousReadingId = null;
   manualFlow = !activeAgreement.simulation;
@@ -270,13 +308,16 @@ el('agreement-form').addEventListener('submit', async event => {
 });
 
 async function evaluate(next, nextData, useAgent = false, manual = false) {
-  if (!activeAgreement) return;
+  if (!activeAgreement || evaluating) return;
+  evaluating = true;
+  clearRetry();
   const ticket = crypto.randomUUID();
   const previous = data;
   manualFlow = manual;
   data = nextData;
   showFacts();
   clearEvidence();
+  showReviewDraft();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('eval-status').textContent = '선택한 협약 팩에서 원문을 확인하고 있습니다.';
@@ -287,28 +328,44 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   button.disabled = true;
   select.disabled = true;
   el('agreement').disabled = true;
-  el('manual-submit').disabled = true;
+  el('manual').inert = true;
+  el('requote').inert = true;
   el('agreement-form').querySelector('button').disabled = true;
-  progress = setInterval(() => request(`/api/progress?ticket=${ticket}`).then(renderTrace).catch(() => {}), 850);
+  let polling = true;
+  const progress = setInterval(() => request(`/api/progress?ticket=${ticket}`).then(run => {
+    if (polling) renderTrace(run);
+  }).catch(() => {}), 850);
   try {
     const result = await post('/api/evaluate', { agreementId: activeAgreement.id, input: data,
       synthetic: !manual || el('manual-synthetic').checked, useAgent, ticket,
       reuseId: !manual && (next === 2 || next === 4) ? previousReadingId : undefined });
+    polling = false;
     if (!result.reusedFrom) previousReadingId = result.id;
     step = next;
     renderResult(result);
   } catch (error) {
+    polling = false;
     data = previous;
-    showFacts();
     if (error.run) renderTrace(error.run);
-    el('eval-status').textContent = error.message;
+    const phase = { edition: '판본 확인', requirements: '지출 요건 확인' }[error.failure?.phase];
+    const execution = error.run ? `실행 ${error.run.id.slice(0, 8)}` : '';
+    const message = error.failure?.reason === 'TimeoutError' ? '배정 Qwen 응답 시간 초과' : error.message;
+    if (error.failure?.retryable) {
+      retryReview = [next, nextData, useAgent, manual];
+      el('retry-review').hidden = false;
+      el('trace').open = true;
+    }
+    showFacts(retryReview ? nextData : previous);
+    el('eval-status').textContent = [message, phase, execution].filter(Boolean).join(' · ');
   } finally {
     clearInterval(progress);
+    evaluating = false;
     knownActions.forEach(id => { el(id).disabled = false; });
     button.disabled = false;
     select.disabled = false;
     el('agreement').disabled = false;
-    el('manual-submit').disabled = false;
+    el('manual').inert = false;
+    el('requote').inert = false;
     el('agreement-form').querySelector('button').disabled = false;
     el('baseline').hidden = step !== 0;
     el('quotes').hidden = step !== 1;

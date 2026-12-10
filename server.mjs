@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { listPacks, originalDocument, registerPack, restoreRegistrations } from './src/packs.mjs';
 import { agreementFor, createAgreement, factsForAgreement, listAgreements } from './src/agreements.mjs';
 import { evaluate } from './src/decision.mjs';
+import { buildReviewDraft } from './src/review-draft.mjs';
+import { QwenReadError } from './src/remote.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -55,15 +57,16 @@ const server = createServer(async (req, res) => {
       active.set(ticket, { id: null, events: [] });
       try {
         const agreement = await agreementFor(agreementId);
-        const result = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
+        const { facts, ...result } = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
           allowDemoRecheck: agreement.simulation === true, reuseId,
           onRun: run => active.set(ticket, run) });
-        return json(res, 200, result);
+        return json(res, 200, { ...result, reviewDraft: buildReviewDraft(agreement, facts, result) });
       } catch (error) {
         const run = active.get(ticket);
         const message = publicError(error);
         console.error('[evaluate]', error.name, message);
-        return json(res, 422, { error: message, run: { id: run.id, events: run.events } });
+        return json(res, 422, { error: message, run: { id: run.id, events: run.events },
+          failure: error instanceof QwenReadError ? error.failure : undefined });
       } finally { active.delete(ticket); }
     }
     if (req.method === 'GET' && pathname === '/api/progress') {
