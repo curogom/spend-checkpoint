@@ -268,10 +268,13 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
       await run.persist('result', { ...report, facts, rules: memo.rules });
       return { ...report, facts };
     }
+    const searchStart = performance.now();
+    if (mode === 'search') run.event('원문 검색', '근거 회수', '시작');
     const agentRows = mode === 'search' && useAgent ? await agentSearch(pack, scope,
       outsourced ? outsourcedQueries.join(' / ') : rentalAgentQuery, run) : [];
     const liteRows = mode === 'search' ? await liteSearch(pack, scope, outsourced ? [...queries.slice(0, 2), '사업별 세부관리기준 개정 부칙 시행일',
       '창업기업 모집공고 협약기간', '창업도약패키지 초기창업패키지 세부관리기준 표지', ...outsourcedQueries] : queries, run) : [];
+    if (mode === 'search') run.event('원문 검색', '근거 회수', '완료', { elapsedMs: Math.round(performance.now() - searchStart) });
     const route = mode === 'direct' ? '원문 직접 전달'
       : agentRows.length ? 'AutoRAG Agent + Lite' : 'AutoRAG Lite';
     const exposed = mode === 'direct' ? allRows(documents) : expose(documents, [...agentRows, ...liteRows]);
@@ -296,6 +299,8 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
       : 'classification과 period는 적용 지침에서, quotes와 documents는 적용 세부관리기준에서 찾아야 합니다. quotes에만 minimum 필드를 추가하세요.'}`;
     const requirementRaw = await ask('requirements', eligibility, transactionSchema, exposed,
       { criteria: outsourced ? outsourcedCriteria : criteria, proposed: { guideline: editionRaw?.guideline?.doc ?? null, manual: editionRaw?.manual?.doc ?? null } });
+    const verificationStart = performance.now();
+    run.event('원문 검증', '판본·인용·계산 대조', '시작');
     const rules = Object.fromEntries((outsourced ? Object.keys(outsourcedCriteria) : slots).map(slot => {
       const checked = checkRequirement(slot, requirementRaw?.[slot], editions, pack, scope, exposed, documents);
       if (!checked.code && agentRows.some(row => row.doc === checked.doc && row.first <= checked.line && row.last >= checked.end)) {
@@ -303,7 +308,12 @@ export async function evaluate({ id, input, mode = 'search', useAgent = false, s
       }
       return [slot, checked];
     }));
-    const report = { id: run.id, pack: id, scope, route, mode, editions, ...(outsourced ? outsourcingCards(facts, rules) : resultCards(facts, rules)),
+    const outcome = outsourced ? outsourcingCards(facts, rules) : resultCards(facts, rules);
+    run.event('원문 검증', '판본·인용·계산 대조', '완료', {
+      held: outcome.cards.filter(card => card.status === 'hold').length,
+      elapsedMs: Math.round(performance.now() - verificationStart),
+    });
+    const report = { id: run.id, pack: id, scope, route, mode, editions, ...outcome,
       events: run.events, elapsedMs: Math.round(performance.now() - start) };
     await run.persist('result', { ...report, facts, editionRaw, requirementRaw, rules });
     if (memoKey && Object.values(rules).every(rule => !rule.code)) {

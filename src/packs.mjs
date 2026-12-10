@@ -11,6 +11,12 @@ const packs = new Map();
 const pending = new Map();
 const hex = value => createHash('sha256').update(value).digest('hex');
 const registrationPath = id => join(work, 'registrations', `${hex(id)}.json`);
+const currentPrograms = {
+  'packs/startup-2026': { label: '2026 초기창업패키지 (일반형)', notice: '제2026-38호', publishedOn: '2026-01-23',
+    noticeUrl: 'https://www.mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1065015&cbIdx=310', manualYear: 2025 },
+  'packs/scale-up-2026': { label: '2026 창업도약패키지 (일반형)', notice: '제2026-39호', publishedOn: '2026-01-23',
+    noticeUrl: 'https://www.mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1065016&cbIdx=310', manualYear: 2025 },
+};
 const tsv = text => {
   const [columns, ...rows] = text.trimEnd().split(/\r?\n/).map(line => line.split('\t'));
   return rows.map(row => Object.fromEntries(columns.map((column, i) => [column, row[i] ?? ''])));
@@ -27,7 +33,7 @@ export const sdk = await import(process.env.AUTORAG_SDK_ROOT
   : '@autorag/librarian');
 
 async function candidates() {
-  const result = [{ id: 'pack', label: '2025 초기창업패키지' }];
+  const result = [{ id: 'pack', label: '2025 초기창업패키지', historical: true }];
   const entries = await readdir('packs', { withFileTypes: true }).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return [];
@@ -38,15 +44,16 @@ async function candidates() {
       const root = resolve(id);
       const preview = await verifiedFile(root, 'sources.tsv').catch(() => null);
       const label = preview && tsv(preview.toString('utf8')).find(row => row.정제파일 === 'doc_01.md')?.문서명;
-      result.push({ id, label: label?.slice(0, 140) || entry.name });
+      result.push({ id, label: label?.slice(0, 140) || entry.name, historical: id === 'packs/scale-up', ...currentPrograms[id] });
     }
   }
   return result;
 }
 
 export async function listPacks() {
-  return (await candidates()).map(candidate => ({ ...candidate, ...packs.get(candidate.id)?.registration,
-    status: packs.has(candidate.id) ? '검색 가능' : '등록 전' }));
+  return (await candidates()).map(candidate => ({ ...packs.get(candidate.id)?.registration, ...candidate,
+    status: packs.has(candidate.id) ? '검색 가능' : '등록 전' }))
+    .sort((a, b) => Number(a.historical) - Number(b.historical) || b.id.localeCompare(a.id));
 }
 
 async function verifiedFile(root, relative) {
@@ -74,7 +81,7 @@ async function inspectPack(id) {
 
   for (const doc of documentIds) {
     const row = sources.find(source => source.정제파일 === `${doc}.md`);
-    if (!row || ![`${doc}.pdf`, `${doc}.hwp`].includes(row.원본파일)) fail(`출처 대장 오류 — ${doc}`);
+    if (!row || ![`${doc}.pdf`, `${doc}.hwp`, `${doc}.hwpx`].includes(row.원본파일)) fail(`출처 대장 오류 — ${doc}`);
     const url = new URL(row.공식URL);
     if (url.protocol !== 'https:' || !officialDomains.some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`))) {
       fail(`승인 출처 확인 실패 — ${doc}`);

@@ -12,8 +12,11 @@ const quoteFields = ['manual-type', 'manual-decision', 'manual-start', 'manual-e
 let activePack;
 let activeAgreement;
 let agreements = [];
+let programs = [];
+let reviews = [];
 let manualFlow = false;
 let evaluating = false;
+let extracting = false;
 let retryReview = null;
 let step = 0;
 let previousReadingId = null;
@@ -89,6 +92,37 @@ function showPeriods(facts, quotedLabel) {
 function renderTrace({ id, events }) {
   if (!id || !Array.isArray(events) || !events.length) return;
   el('trace-id').textContent = `· ${id.slice(0, 8)}`;
+  const agent = events.findLast(event => event.service === 'AutoRAG Agent');
+  const lite = events.findLast(event => event.service === 'AutoRAG Lite');
+  const searchEvent = events.findLast(event => event.service === '원문 검색');
+  const qwen = events.filter(event => event.service === '제공 Qwen API');
+  const responses = qwen.filter(event => event.status === '응답');
+  const attempts = qwen.filter(event => event.status === '요청');
+  const lastQwen = qwen.at(-1);
+  const verified = events.findLast(event => event.service === '원문 검증');
+  const reused = events.some(event => event.service === '검증된 원문');
+  const qwenStatus = responses.length === 2 ? '두 단계 응답 완료'
+    : lastQwen?.status === '미완료' || lastQwen?.status === 'JSON 오류' ? '응답 미완료'
+      : attempts.length ? '응답 대기' : '대기';
+  const usage = responses.length === 2 && attempts.length === 2 && responses.every(x => Number.isFinite(x.usage?.total_tokens))
+    ? ` · ${responses.reduce((sum, x) => sum + x.usage.total_tokens, 0).toLocaleString('ko-KR')}토큰` : '';
+  const agentStatus = agent?.status === '검증 가능한 원문 회수' ? 'Agent 회수 확인'
+    : agent?.status === '호출' ? 'Agent 검색 중'
+      : agent ? 'Agent 근거 미확보' : '';
+  const search = [agentStatus, lite ? `Lite ${lite.status}` : ''].filter(Boolean).join(' · ');
+  const time = ms => Number.isFinite(ms) ? ` · ${ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}초`}` : '';
+  const readingTimes = qwen.filter(event => Number.isFinite(event.elapsedMs));
+  const readingTime = readingTimes.length ? time(readingTimes.reduce((sum, event) => sum + event.elapsedMs, 0)) : '';
+  el('trace-steps').replaceChildren(...(reused ? [['원문 검증', '이전 실행의 검증 근거 사용']]
+    : [
+      ['원문 검색', `${search || (searchEvent ? '원문 찾는 중' : '대기')}${time(searchEvent?.elapsedMs)}`],
+      ['Qwen 독해', `${qwenStatus}${readingTime}${usage}`],
+      ['원문 검증', verified?.status === '완료' ? `대조 완료 · 근거 미확보 ${verified.held}건${time(verified.elapsedMs)}` : verified ? '대조 중' : '대기'],
+    ]).map(([phase, description]) => {
+    const row = node('li');
+    row.append(node('strong', phase), node('span', description));
+    return row;
+  }));
   el('trace-events').replaceChildren(...events.map(event => node('li', [
     event.service, event.phase, event.status, event.model,
     event.http ? `HTTP ${event.http}` : '',
@@ -211,9 +245,10 @@ function post(path, body) {
 }
 
 function showManualType() {
-  const outsourced = el('manual-type').value === 'platform-outsourcing';
+  const type = el('manual-type').value;
+  const outsourced = type === 'platform-outsourcing';
   for (const field of document.querySelectorAll('[data-rental], [data-outsourcing]')) {
-    field.hidden = field.hasAttribute('data-rental') ? outsourced : !outsourced;
+    field.hidden = !type || (field.hasAttribute('data-rental') ? outsourced : !outsourced);
   }
   el('platform-note').hidden = !outsourced;
 }
@@ -242,26 +277,52 @@ function chooseAgreement() {
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('trace-events').replaceChildren();
+  el('trace-steps').replaceChildren();
   el('trace-id').textContent = '';
   el('trace').open = false;
   el('eval-status').textContent = '';
   form.reset();
+  el('intake-form').reset();
+  el('intake-status').textContent = '';
+  reviews = [];
+  el('review-history').hidden = true;
+  el('review-history').open = false;
   for (const [id, value] of draft) el(id).value = value;
   showManualType();
   el('requote').reset();
   details.open = false;
   activeAgreement = agreements.find(item => item.id === el('agreement').value && item.ready);
+  const agreementSource = el('agreement-source');
+  agreementSource.hidden = !activeAgreement?.official;
+  agreementSource.replaceChildren();
+  if (activeAgreement?.official) {
+    const official = node('a', `${activeAgreement.official.label} 공고 ${activeAgreement.official.notice}`);
+    official.href = activeAgreement.official.url;
+    official.target = '_blank';
+    official.rel = 'noopener';
+    agreementSource.append(official);
+  }
   el('transaction').hidden = !activeAgreement;
+  el('paste-quote').hidden = !activeAgreement || activeAgreement.simulation === true;
+  el('paste-quote').open = !el('paste-quote').hidden;
+  el('start-review').hidden = Boolean(activeAgreement);
+  el('carry-quote-label').hidden = agreements.filter(item => !item.simulation && item.ready).length < 2;
   if (!activeAgreement) {
     activePack = undefined;
-    el('agreement-note').textContent = '검색 가능한 규정 팩을 협약에 연결하세요.';
+    el('agreement-note').textContent = '선정된 지원사업을 추가하면 목록에 표시됩니다.';
     return;
   }
   activePack = activeAgreement.packId;
   el('agreement-label').textContent = activeAgreement.label;
   const refreshCumulative = keepDraft && el('manual-type').value === 'platform-outsourcing';
-  el('agreement-note').textContent = `협약기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`
-    + (refreshCumulative ? ' · 선택한 협약의 동일인 거래 누계를 새로 확인하세요.' : '');
+  el('agreement-note').textContent = `사업비 사용 기간 ${activeAgreement.agreementStart} ~ ${activeAgreement.agreementEnd}`
+    + (refreshCumulative ? ' · 선택한 협약의 동일인 거래 누계를 새로 확인하세요.' : '')
+    + (activeAgreement.noticeMode !== 'published' ? ' · 기관이 안내한 기준을 먼저 확인하세요.' : '');
+  if (!activeAgreement.simulation && !el('manual-decision').value) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const parts = Object.fromEntries(today.formatToParts().map(part => [part.type, part.value]));
+    el('manual-decision').value = `${parts.year}-${parts.month}-${parts.day}`;
+  }
   step = 0;
   previousReadingId = null;
   manualFlow = !activeAgreement.simulation;
@@ -269,36 +330,72 @@ function chooseAgreement() {
     agreementEnd: activeAgreement.agreementEnd, start: '—', end: '—', total: null, count: null,
   };
   el('demo-controls').hidden = !activeAgreement.simulation;
-  details.open = keepDraft || !activeAgreement.simulation;
+  details.open = keepDraft;
   el('baseline').hidden = false;
   for (const part of ['quotes', 'shorten', 'requote']) el(part).hidden = true;
   showFacts();
+  void loadHistory(activeAgreement);
 }
 
-async function loadWorkspace(preferred, selectDemo = false) {
+async function loadHistory(agreement) {
+  if (agreement.simulation) return;
+  try {
+    const saved = await request(`/api/reviews?agreement=${encodeURIComponent(agreement.id)}`);
+    if (activeAgreement?.id !== agreement.id) return;
+    reviews = saved;
+    el('previous-review').replaceChildren(new Option('지난 거래 선택', ''), ...reviews.map(record => {
+      const total = record.facts.total === null ? '금액 미확인' : `${record.facts.total.toLocaleString('ko-KR')}원`;
+      return new Option(`${record.facts.decision} · ${total} · ${record.result.status}`, record.result.id);
+    }));
+    el('review-history').hidden = !reviews.length;
+  } catch {
+    if (activeAgreement?.id === agreement.id) el('review-history').hidden = true;
+  }
+}
+
+function showProgramSource() {
+  const program = programs.find(pack => pack.id === el('agreement-pack').value);
+  const panel = el('program-source');
+  panel.hidden = !program?.noticeUrl;
+  panel.replaceChildren();
+  if (panel.hidden) return;
+  const link = node('a', `공식 공고 ${program.notice}`);
+  link.href = program.noticeUrl;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  panel.append(link, document.createTextNode(` · 최신 공개 세부기준 ${program.manualYear}년판`));
+}
+
+async function loadWorkspace(preferred) {
   const [packs, saved] = await Promise.all([request('/api/packs'), request('/api/agreements')]);
   agreements = saved;
+  programs = packs.filter(pack => !pack.historical);
   const pickedPack = select.value;
-  select.replaceChildren(...packs.map(pack => new Option(`${pack.label} · ${pack.status}`, pack.id)));
-  if (packs.some(pack => pack.id === pickedPack)) select.value = pickedPack;
-  const ready = packs.filter(pack => pack.status === '검색 가능');
-  el('pack-summary').textContent = ready.length ? `${ready.length}개 검색 가능` : '';
-  el('workspace').hidden = !ready.length && !agreements.length;
-  el('agreement-pack').replaceChildren(...ready.map(pack => new Option(pack.label, pack.id)));
+  select.replaceChildren(...programs.map(pack => new Option(`${pack.label} · ${pack.status === '검색 가능' ? '확인됨' : '확인 전'}`, pack.id)));
+  if (programs.some(pack => pack.id === pickedPack)) select.value = pickedPack;
+  el('pack-summary').textContent = `${programs.length}개 사업`;
+  el('workspace').hidden = false;
+  const programSelect = el('agreement-pack');
+  const selectedProgram = programSelect.value;
+  programSelect.replaceChildren(new Option('지원사업 선택', ''), ...programs.map(pack => new Option(pack.label, pack.id)));
+  if (programs.some(pack => pack.id === selectedProgram)) programSelect.value = selectedProgram;
+  showProgramSource();
   const choices = el('agreement');
-  choices.replaceChildren(new Option('협약 선택', ''), ...agreements.map(item => {
-    const option = new Option(item.ready ? item.label : `${item.label} (팩 확인 필요)`, item.id);
+  const visible = agreements.filter(item => !item.simulation || item.id === preferred);
+  choices.replaceChildren(new Option(visible.length ? '지원사업 선택' : '추가한 지원사업 없음', ''), ...visible.map(item => {
+    const label = item.simulation ? '서버 견적 예시 (2025년 사업)' : item.label;
+    const option = new Option(item.ready ? label : `${label} (규정 원문 확인 필요)`, item.id);
     option.disabled = !item.ready;
     return option;
   }));
-  const target = preferred ?? (selectDemo ? agreements.find(item => item.simulation)?.id : '');
-  choices.value = agreements.some(item => item.id === target && item.ready) ? target : '';
+  const target = preferred ?? visible.find(item => item.ready)?.id;
+  choices.value = visible.some(item => item.id === target && item.ready) ? target : '';
   chooseAgreement();
 }
 
 try {
-  await loadWorkspace(null, true);
-  if (agreements.some(item => item.ready)) el('pack-settings').open = false;
+  await loadWorkspace();
+  el('pack-settings').open = false;
 } catch (error) {
   status.textContent = error.message;
   button.disabled = true;
@@ -308,16 +405,17 @@ button.addEventListener('click', async () => {
   button.disabled = true;
   select.disabled = true;
   source.hidden = true;
-  status.textContent = '원본 해시를 확인하고 원문을 색인하고 있습니다.';
+  status.textContent = '공식 문서를 대조하고 있습니다.';
   try {
     const candidate = select.value;
     const value = await post('/api/packs/register', { id: candidate });
-    status.textContent = `${value.status} · 원본 ${value.originals}개 · 정제본 ${value.normalized}개 · 색인 ${value.indexed}개`;
+    status.textContent = `공식 원문 ${value.originals}개 확인 완료`;
     source.textContent = `${value.evidence.doc}\n${value.evidence.excerpt}`;
     source.hidden = false;
-    await loadWorkspace(activeAgreement?.id, candidate === 'pack');
+    await loadWorkspace(activeAgreement?.id);
     el('agreement-pack').value = candidate;
-    if (candidate !== 'pack') el('agreement-details').open = true;
+    showProgramSource();
+    el('agreement-details').open = true;
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -327,10 +425,24 @@ button.addEventListener('click', async () => {
 });
 
 el('agreement').addEventListener('change', chooseAgreement);
+el('agreement-pack').addEventListener('change', showProgramSource);
+el('start-agreement').addEventListener('click', () => {
+  el('agreement-details').open = true;
+  el('agreement-pack').focus();
+});
+el('load-example').addEventListener('click', async event => {
+  const example = event.currentTarget;
+  example.disabled = true;
+  try {
+    await post('/api/packs/register', { id: 'pack' });
+    await loadWorkspace('demo-initial');
+    el('agreement-details').open = false;
+  } catch (error) { el('agreement-note').textContent = error.message; }
+  finally { example.disabled = false; }
+});
 el('notice-mode').addEventListener('change', () => {
   const show = el('notice-mode').value === 'specified';
   el('notice-label').hidden = !show;
-  el('agreement-notice').required = show;
 });
 el('agreement-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -343,13 +455,89 @@ el('agreement-form').addEventListener('submit', async event => {
       noticeMode: el('notice-mode').value, notice: el('agreement-notice').value,
     });
     await loadWorkspace(saved.id);
-    el('agreement-state').textContent = '규정 팩이 협약에 연결됐습니다.';
+    el('agreement-details').open = false;
+    el('quote-text').focus();
+    el('agreement-state').textContent = '지원사업을 추가했습니다.';
   } catch (error) { el('agreement-state').textContent = error.message; }
   finally { submit.disabled = false; }
 });
 
+const intakeTargets = {
+  type: 'manual-type', start: 'manual-start', end: 'manual-end', quoteStart: 'manual-quote-start',
+  quoteEnd: 'manual-quote-end', count: 'manual-count', total: 'manual-total', priceList: 'manual-sheet',
+};
+function fillQuoteFields(fields) {
+  for (const [field, target] of Object.entries(intakeTargets)) {
+    const value = fields[field];
+    el(target).value = value == null ? '' : field === 'priceList' ? (value ? 'yes' : 'no') : String(value);
+  }
+  showManualType();
+}
+
+el('previous-review').addEventListener('change', () => {
+  const review = reviews.find(record => record.result.id === el('previous-review').value);
+  if (!review || evaluating || extracting) return;
+  clearRetry();
+  clearEvidence();
+  el('trace-id').textContent = '';
+  el('trace-events').replaceChildren();
+  el('trace-steps').replaceChildren();
+  el('trace').open = false;
+  data = review.facts;
+  manualFlow = true;
+  fillQuoteFields(data);
+  el('manual-decision').value = data.decision;
+  el('manual-prior').value = data.priorTotal ?? '';
+  el('manual-planned').checked = false;
+  el('manual-synthetic').checked = false;
+  el('manual-details').open = true;
+  showFacts();
+  renderResult(review.result);
+});
+el('paste-example').addEventListener('click', () => {
+  el('quote-text').value = '개발용 서버 임차 견적입니다. 견적 적용 이용기간: 2026.06.01 ~ 2027.01.31. 총 견적 금액: 315만 원. 비교 견적: 2곳. 기자재기준단가표: 포함.';
+});
+el('intake-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (extracting || evaluating || !activeAgreement) return;
+  const agreementId = activeAgreement.id;
+  const submit = event.submitter;
+  extracting = true;
+  submit.disabled = true;
+  el('intake-status').textContent = '견적에 적힌 조건을 찾고 있습니다.';
+  try {
+    const result = await post('/api/quote/intake', { text: el('quote-text').value, synthetic: el('intake-synthetic').checked });
+    if (activeAgreement?.id !== agreementId) return;
+    clearRetry();
+    clearEvidence();
+    showReviewDraft();
+    el('cards').replaceChildren();
+    el('followups').replaceChildren();
+    el('eval-status').textContent = '';
+    el('facts').hidden = true;
+    el('trace').open = false;
+    el('trace-events').replaceChildren();
+    el('trace-steps').replaceChildren();
+    el('trace-id').textContent = '';
+    fillQuoteFields(result.fields);
+    el('manual-prior').value = '';
+    el('manual-planned').checked = false;
+    el('manual-synthetic').checked = false;
+    el('manual-details').open = true;
+    const count = Object.values(result.fields).filter(value => value !== null).length;
+    el('intake-status').textContent = count
+      ? `${count}개 항목을 채웠습니다. 값과 빈칸을 확인한 뒤 점검하세요.`
+      : '명확한 조건을 찾지 못했습니다. 필요한 내용을 직접 입력하세요.';
+  } catch (error) {
+    if (activeAgreement?.id === agreementId) el('intake-status').textContent = error.message;
+  } finally {
+    extracting = false;
+    submit.disabled = false;
+  }
+});
+
 async function evaluate(next, nextData, useAgent = false, manual = false) {
-  if (!activeAgreement || evaluating) return;
+  if (!activeAgreement || evaluating || extracting) return;
   evaluating = true;
   clearRetry();
   const ticket = crypto.randomUUID();
@@ -361,14 +549,18 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   showReviewDraft();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
-  el('eval-status').textContent = '선택한 협약 팩에서 원문을 확인하고 있습니다.';
+  el('eval-status').textContent = '선택한 지원사업의 규정에서 근거를 찾고 있습니다.';
   el('trace').open = next === 1 || useAgent || el('trace').open;
   el('trace-events').replaceChildren();
+  el('trace-steps').replaceChildren();
   el('trace-id').textContent = '';
   knownActions.forEach(id => { el(id).disabled = true; });
   button.disabled = true;
   select.disabled = true;
   el('agreement').disabled = true;
+  el('load-example').disabled = true;
+  el('intake-form').inert = true;
+  el('review-history').inert = true;
   el('manual').inert = true;
   el('requote').inert = true;
   el('agreement-form').querySelector('button').disabled = true;
@@ -385,6 +577,8 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
     if (!result.reusedFrom) previousReadingId = result.id;
     step = next;
     renderResult(result);
+    if (result.saved) void loadHistory(activeAgreement);
+    if (result.saved === false) el('eval-status').append(document.createTextNode(' · 검토 기록 저장 실패'));
   } catch (error) {
     polling = false;
     data = previous;
@@ -406,6 +600,9 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
     button.disabled = false;
     select.disabled = false;
     el('agreement').disabled = false;
+    el('load-example').disabled = false;
+    el('intake-form').inert = false;
+    el('review-history').inert = false;
     el('manual').inert = false;
     el('requote').inert = false;
     el('agreement-form').querySelector('button').disabled = false;
@@ -440,7 +637,7 @@ el('manual').addEventListener('submit', event => {
     total: number('manual-total'), count: number('manual-count'), priceList: state ? state === 'yes' : null,
     agreementStart: activeAgreement.agreementStart, agreementEnd: activeAgreement.agreementEnd,
     planned: el('manual-planned').checked,
-  }, false, true);
+  }, el('manual-agent').checked, true);
 });
 el('requote').addEventListener('submit', event => {
   event.preventDefault();
