@@ -11,3 +11,42 @@ button { color: white; background: #205747; cursor: pointer; font-weight: 650; }
 button:disabled { opacity: .55; cursor: wait; }
 :focus-visible { outline: 3px solid #b96b24; outline-offset: 2px; }
 pre { color: #24443a; padding: 14px; background: #edf4ef; white-space: pre-wrap; overflow-wrap: anywhere; }
+.registration { margin-bottom: 18px; }
+.summary, .actions { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.summary { justify-content: space-between; }
+.summary h2 { margin: 4px 0; }
+.muted { color: #50665c; font-size: .9rem; }
+.tag { font-size: .89rem; background: #e5f0e8; padding: 5px 10px; border-radius: 6px; }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 16px 0; }
+.facts div { padding: 10px; border: 1px solid #d6e0d9; border-radius: 6px; }
+.facts span, .inputs label { display: block; font-size: .9rem; color: #476055; }
+.facts strong { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.actions, details, #requote { margin-top: 12px; }
+summary { cursor: pointer; }
+.review { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; align-items: start; }
+.decision, aside, .inline-source { border: 1px solid #c9d8ce; padding: 13px; border-radius: 7px; }
+.decision.warn { border-color: #b97535; background: #fff3e7; }
+.decision.ask, .decision.hold { border-color: #7b8dbe; background: #f1f4fb; }
+.decision h3, aside h3 { margin: 5px 0 7px; font-size: 1rem; }
+.decision p { margin: 6px 0; }
+.state { font-size: .8rem; font-weight: 700; }
+.text-action, .secondary { background: #fff; color: #1a4c3c; }
+.text-action { border: none; text-decoration: underline; padding: 0; text-align: left; }
+aside { align-self: start; background: #f7fbf7; }
+blockquote { margin: 8px 0; white-space: pre-wrap; background: #f6efcc; padding: 10px; font-size: .92rem; }
+.inline-source { margin-top: 10px; }
+aside button, .inline-source button { margin: 8px 0 0 10px; }
+.inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.inputs input, .inputs select { width: 100%; display: block; }
+#requote { border-top: 1px solid #d6e0d9; padding-top: 8px; }
+#trace-events { line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  main { padding: 12px; }
+  section { padding: 14px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review, .cards { display: block; }
+  .decision { margin-top: 8px; }
+  .registration select { width: 100%; margin: 5px 0; }
+}
+[hidden] { display: none !important; }

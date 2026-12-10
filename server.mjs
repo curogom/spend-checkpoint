@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { listPacks, originalDocument, registerPack } from './src/packs.mjs';
+import { evaluate } from './src/decision.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -10,8 +11,10 @@ const assets = new Map([
 const json = (res, code, value) => res.writeHead(code, {
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
 }).end(JSON.stringify(value));
+const active = new Map();
 
 export async function readJson(req) {
+  if (!String(req.headers['content-type']).startsWith('application/json')) throw new Error('입력이 JSON 형식이어야 합니다.');
   const parts = [];
   let size = 0;
   for await (const chunk of req) {
@@ -26,6 +29,9 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const { pathname } = url;
+    if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) {
+      return json(res, 403, { error: '서비스 화면에서 점검을 실행하세요.' });
+    }
     if (req.method === 'GET' && assets.has(pathname)) {
       const [file, type] = assets.get(pathname);
       const content = await readFile(new URL(`./web/${file}`, import.meta.url));
@@ -36,6 +42,21 @@ const server = createServer(async (req, res) => {
       const { id } = await readJson(req);
       return json(res, 200, await registerPack(id));
     }
+    if (req.method === 'POST' && pathname === '/api/evaluate') {
+      const { id, input, useAgent, ticket } = await readJson(req);
+      if (typeof ticket !== 'string' || !/^[0-9a-f-]{36}$/.test(ticket)) return json(res, 400, { error: '실행 식별자 오류' });
+      if (active.size) return json(res, 409, { error: '다른 거래를 점검하고 있습니다.' });
+      active.set(ticket, { id: null, events: [] });
+      try {
+        const result = await evaluate({ id, input, useAgent: useAgent === true,
+          onRun: run => active.set(ticket, run) });
+        return json(res, 200, result);
+      } finally { active.delete(ticket); }
+    }
+    if (req.method === 'GET' && pathname === '/api/progress') {
+      const run = active.get(url.searchParams.get('ticket'));
+      return json(res, 200, run ? { id: run.id, events: run.events } : { id: null, events: [] });
+    }
     if (req.method === 'GET' && pathname === '/api/original') {
       const document = await originalDocument(url.searchParams.get('pack'), url.searchParams.get('doc'));
       const pdf = document.name.endsWith('.pdf');
@@ -45,7 +66,7 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 404, { error: '요청한 페이지가 없습니다.' });
   } catch (error) {
-    const message = /^(검수|등록|협약|색인|원본|발췌|출처|승인|알 수|입력이)/.test(error.message)
+    const message = /^(검수|등록|협약|색인|원본|발췌|출처|승인|알 수|입력|배정 Qwen)/.test(error.message)
       ? error.message : '요청을 완료하지 못했습니다. 현장 실행 로그를 확인하세요.';
     console.error('[request]', error.name, message);
     return json(res, 422, { error: message });
