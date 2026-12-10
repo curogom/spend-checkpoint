@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { listPacks, originalDocument, registerPack, restoreRegistrations } from './src/packs.mjs';
 import { agreementFor, createAgreement, factsForAgreement, listAgreements } from './src/agreements.mjs';
 import { evaluate } from './src/decision.mjs';
-import { buildReviewDraft } from './src/review-draft.mjs';
+import { buildAgencyContact, buildReviewDraft } from './src/review-draft.mjs';
 import { QwenReadError } from './src/remote.mjs';
 import { readQuoteText } from './src/intake.mjs';
-import { recentReviews, saveReview } from './src/reviews.mjs';
+import { recentReviews, saveConfirmation, saveReview } from './src/reviews.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -51,6 +51,10 @@ const server = createServer(async (req, res) => {
       const agreement = await agreementFor(url.searchParams.get('agreement'));
       return json(res, 200, await recentReviews(agreement));
     }
+    if (req.method === 'POST' && pathname === '/api/reviews/confirmation') {
+      const { agreementId, ...input } = await readJson(req);
+      return json(res, 200, await saveConfirmation(await agreementFor(agreementId), input));
+    }
     if (req.method === 'POST' && pathname === '/api/agreements') return json(res, 201, await createAgreement(await readJson(req)));
     if (req.method === 'POST' && pathname === '/api/packs/register') {
       const { id } = await readJson(req);
@@ -75,8 +79,9 @@ const server = createServer(async (req, res) => {
         const { facts, ...result } = await evaluate({ id: agreement.packId, input: factsForAgreement(agreement, input), useAgent: useAgent === true,
           allowDemoRecheck: agreement.simulation === true, reuseId,
           onRun: run => active.set(ticket, run) });
-        const response = { ...result, reviewDraft: buildReviewDraft(agreement, facts, result) };
-        if (!agreement.simulation) {
+        const response = { ...result, reviewDraft: buildReviewDraft(agreement, facts, result),
+          agencyContact: buildAgencyContact(agreement, facts, result) };
+        if (!agreement.simulation || response.agencyContact) {
           try { await saveReview(agreement, facts, response); response.saved = true; }
           catch (error) { console.warn('[save-review]', error.name); response.saved = false; }
         }

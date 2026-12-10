@@ -21,6 +21,7 @@ let retryReview = null;
 let step = 0;
 let previousReadingId = null;
 let selectedSourceButton = null;
+let agencyReviewId = null;
 let data = initial();
 
 function initial() {
@@ -175,18 +176,80 @@ function showReviewDraft(text = '') {
   el('draft-status').textContent = '';
 }
 
-el('copy-draft').addEventListener('click', async () => {
+for (const [buttonId, statusId, text] of [
+  ['copy-draft', 'draft-status', () => el('draft-text').textContent],
+  ['copy-phone', 'phone-status', () => el('phone-text').textContent],
+  ['copy-email', 'email-status', () => `제목 ${el('email-subject').textContent}\n\n${el('email-body').textContent}`],
+]) {
+  el(buttonId).addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text());
+      el(statusId).textContent = '복사했습니다.';
+    } catch {
+      el(statusId).textContent = '문안을 선택해 직접 복사하세요.';
+    }
+  });
+}
+
+function showConfirmation(confirmation) {
+  el('confirmation-method').value = confirmation?.method ?? '';
+  el('confirmation-date').value = confirmation?.date ?? '';
+  el('confirmation-note').value = confirmation?.note ?? '';
+  el('confirmation-anonymized').checked = false;
+  el('confirmation-saved').hidden = !confirmation;
+}
+
+function showAgencyContact(result = {}) {
+  const { agencyContact, saved, id, confirmation } = result;
+  agencyReviewId = agencyContact && saved ? id : null;
+  el('agency-confirmation').hidden = !agencyContact;
+  el('agency-memo').hidden = !agencyReviewId;
+  for (const id of ['agency-phone', 'agency-email', 'agency-memo']) el(id).open = false;
+  for (const id of ['phone-status', 'email-status', 'confirmation-error']) el(id).textContent = '';
+  el('save-confirmation').disabled = false;
+  showConfirmation(confirmation);
+  el('phone-text').textContent = agencyContact?.phone ?? '';
+  el('email-subject').textContent = agencyContact?.subject ?? '';
+  el('email-body').textContent = agencyContact?.body ?? '';
+  if (agencyContact) {
+    const subject = encodeURIComponent(agencyContact.subject);
+    const body = encodeURIComponent(agencyContact.body.replaceAll('\n', '\r\n'));
+    el('open-email').href = `mailto:?subject=${subject}&body=${body}`;
+  } else {
+    el('open-email').removeAttribute('href');
+  }
+}
+
+el('confirmation-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!agencyReviewId || !activeAgreement || el('save-confirmation').disabled) return;
+  const agreement = activeAgreement;
+  const reviewId = agencyReviewId;
+  const stillOpen = () => activeAgreement?.id === agreement.id && agencyReviewId === reviewId;
+  el('save-confirmation').disabled = true;
+  el('confirmation-error').textContent = '';
   try {
-    await navigator.clipboard.writeText(el('draft-text').textContent);
-    el('draft-status').textContent = '초안을 복사했습니다.';
-  } catch {
-    el('draft-status').textContent = '초안 본문을 선택해 직접 복사하세요.';
+    const result = await post('/api/reviews/confirmation', {
+      agreementId: agreement.id, reviewId,
+      method: el('confirmation-method').value, date: el('confirmation-date').value,
+      note: el('confirmation-note').value, anonymized: el('confirmation-anonymized').checked,
+    });
+    if (stillOpen()) {
+      showConfirmation(result.confirmation);
+      showReviewDraft(result.reviewDraft);
+    }
+    if (activeAgreement?.id === agreement.id) await loadHistory(agreement);
+  } catch (error) {
+    if (stillOpen()) el('confirmation-error').textContent = error.message;
+  } finally {
+    if (stillOpen()) el('save-confirmation').disabled = false;
   }
 });
 
 function renderResult(result) {
   renderTrace(result);
   showReviewDraft(result.reviewDraft);
+  showAgencyContact(result);
   el('eval-status').textContent = `${result.status} · ${result.route} · 실행 ${result.id.slice(0, 8)}`;
   el('cards').replaceChildren(...result.cards.map(value => {
     const card = node('article', '', `decision ${value.status}`);
@@ -214,7 +277,7 @@ function renderResult(result) {
     }
     return card;
   }));
-  const letters = [['업체 재견적 요청', result.toVendor], [result.agencyTitle ?? '주관기관 분리 집행 문의', result.toAgency]];
+  const letters = [['업체 재견적 요청', result.toVendor]];
   el('followups').replaceChildren(...letters.filter(([, text]) => text).map(([title, text]) => {
     const item = node('details');
     const copy = node('button', '문의 문안 복사', 'secondary');
@@ -274,6 +337,7 @@ function chooseAgreement() {
   clearRetry();
   clearEvidence();
   showReviewDraft();
+  showAgencyContact();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('trace-events').replaceChildren();
@@ -338,7 +402,6 @@ function chooseAgreement() {
 }
 
 async function loadHistory(agreement) {
-  if (agreement.simulation) return;
   try {
     const saved = await request(`/api/reviews?agreement=${encodeURIComponent(agreement.id)}`);
     if (activeAgreement?.id !== agreement.id) return;
@@ -490,7 +553,13 @@ el('previous-review').addEventListener('change', () => {
   el('manual-prior').value = data.priorTotal ?? '';
   el('manual-planned').checked = false;
   el('manual-synthetic').checked = false;
-  el('manual-details').open = true;
+  el('manual-details').open = !activeAgreement.simulation;
+  if (activeAgreement.simulation) {
+    step = 0;
+    previousReadingId = null;
+    el('baseline').hidden = false;
+    for (const id of ['quotes', 'shorten', 'requote']) el(id).hidden = true;
+  }
   showFacts();
   renderResult(review.result);
 });
@@ -511,6 +580,7 @@ el('intake-form').addEventListener('submit', async event => {
     clearRetry();
     clearEvidence();
     showReviewDraft();
+    showAgencyContact();
     el('cards').replaceChildren();
     el('followups').replaceChildren();
     el('eval-status').textContent = '';
@@ -547,6 +617,7 @@ async function evaluate(next, nextData, useAgent = false, manual = false) {
   showFacts();
   clearEvidence();
   showReviewDraft();
+  showAgencyContact();
   el('cards').replaceChildren();
   el('followups').replaceChildren();
   el('eval-status').textContent = '선택한 지원사업의 규정에서 근거를 찾고 있습니다.';
